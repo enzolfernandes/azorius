@@ -38,7 +38,7 @@ def test_visitor_key_stays_in_own_session(isolated_data_dir):
     second = _open()
     assert second.text_input[0].value == ""
     assert second.session_state.api_key == ""
-    saved = "".join(p.read_text() for p in isolated_data_dir.rglob("*.json"))
+    saved = "".join(p.read_text(encoding="utf-8") for p in isolated_data_dir.rglob("*.json"))
     assert "chave-do-visitante" not in saved
 
 
