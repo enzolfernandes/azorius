@@ -1,7 +1,7 @@
 """Preços em BRL via LigaMagic (HTTP best-effort + cache em disco).
 
 Fonte preferencial de orçamento no mercado Brasil. Em falha devolve None;
-o chamador pode estimar BRL a partir do USD Scryfall (cotação fixa) sem
+o chamador pode estimar BRL a partir do USD Scryfall (services/prices.py) sem
 exibir dólar ao usuário.
 """
 

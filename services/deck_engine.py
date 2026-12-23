@@ -13,7 +13,6 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from .card_roles import BOARD_WIPE, DRAW, RAMP, REMOVAL, SYNERGY
-from .config import estimate_brl_from_usd, resolve_brl_price
 from .deck_selection import (
     BRACKET_CURVES,
     Selection,
@@ -22,6 +21,7 @@ from .deck_selection import (
 )
 from .deck_themes import Theme, commander_themes
 from .ligamagic_prices import fetch_ligamagic_brl
+from .prices import describe_rate, estimate_brl_from_usd, resolve_brl_price
 from .scryfall_api import (
     cheapest_usd,
     fetch_card_details,
@@ -236,7 +236,7 @@ def _notes(
     estimated = sum(1 for c in selection.chosen if c.source == "estimated")
     if estimated:
         notes.append(
-            f"{estimated} preços são estimados pela cotação do dólar, "
+            f"{estimated} preços são estimados pelo {describe_rate()}, "
             "porque a LigaMagic não os informou."
         )
     unpriced = [c.name for c in selection.chosen if c.price is None]
@@ -354,10 +354,10 @@ def price_source(sources: Iterable[str | None]) -> str | None:
 
 
 def lookup_card_prices(card_names: list[str]) -> list[dict[str, Any]]:
-    """Precifica cartas em BRL: LigaMagic, senão USD Scryfall × taxa fixa.
+    """Precifica cartas em BRL: LigaMagic, senão USD Scryfall × dólar do dia.
 
     A resposta ao LLM/UI fica só em R$ (sem campo USD). Fonte interna
-    `estimated` = conversão provisória — não mencionar dólar ao jogador.
+    `estimated` = conversão pelo dólar — não mencionar dólar ao jogador.
     """
     names = [n for n in card_names or [] if isinstance(n, str)]
     prefetch_cards(names)

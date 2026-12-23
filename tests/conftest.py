@@ -2,8 +2,18 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
+from services import prices
+
+
+@pytest.fixture(autouse=True)
+def fixed_dollar(monkeypatch):
+    """Dólar a R$ 5,00: nenhum teste consulta o Banco Central."""
+    monkeypatch.setattr(prices, "_current", prices.DollarRate(5.0, date(2026, 12, 22)))
+    monkeypatch.setattr(prices, "_refresh_at", float("inf"))
 
 @pytest.fixture
 def isolated_data_dir(tmp_path, monkeypatch):
