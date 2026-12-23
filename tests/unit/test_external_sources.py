@@ -1,0 +1,100 @@
+"""Scryfall e LigaMagic simulados: ritmo, cache e quedas."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+import requests
+
+from services import ligamagic_prices, scryfall_api
+
+
+def reply(status=200, payload=None, text=""):
+    return SimpleNamespace(status_code=status, json=lambda: payload, text=text)
+
+
+@pytest.fixture
+def scryfall(monkeypatch):
+    """Fila de respostas; registra as chamadas e as esperas."""
+    log = SimpleNamespace(calls=[], sleeps=[], replies=[])
+    monkeypatch.setattr(scryfall_api, "_card_cache", {})
+    monkeypatch.setattr(scryfall_api, "_next_request_at", 0.0)
+    monkeypatch.setattr(scryfall_api.time, "sleep", log.sleeps.append)
+
+    def call(url, **kwargs):
+        log.calls.append((url, kwargs))
+        return log.replies.pop(0)
+
+    monkeypatch.setattr(scryfall_api.requests, "get", call)
+    monkeypatch.setattr(scryfall_api.requests, "post", call)
+    return log
+
+
+def test_requests_are_half_a_second_apart_and_429_waits(scryfall):
+    scryfall.replies = [reply(payload={"data": []}), reply(429), reply(payload={"data": []})]
+    scryfall_api.search_cards("a")
+    scryfall_api.search_cards("b")
+    assert scryfall.sleeps[1] == pytest.approx(0.5, abs=0.05)
+    assert scryfall.sleeps[2] >= 30
+
+
+def test_search_tells_empty_from_failure(scryfall):
+    scryfall.replies = [reply(404), reply(500)]
+    assert scryfall_api.search_cards("x") == []
+    assert scryfall_api.search_cards("x") is None
+
+
+def test_search_follows_pages(scryfall):
+    scryfall.replies = [
+        reply(payload={"data": [{"name": "A"}], "has_more": True, "next_page": "https://p2"}),
+        reply(payload={"data": [{"name": "B"}], "has_more": False}),
+    ]
+    assert [c["name"] for c in scryfall_api.search_cards("x")] == ["A", "B"]
+
+
+def test_prefetch_saves_individual_lookups(scryfall):
+    scryfall.replies = [
+        reply(payload={"data": [{"name": "Fire // Ice", "cmc": 4}, {"name": "Opt", "cmc": 1}]})
+    ]
+    scryfall_api.prefetch_cards(["Fire // Ice", "Opt", "opt"])
+    assert scryfall.calls[0][1]["json"] == {
+        "identifiers": [{"name": "Fire"}, {"name": "Opt"}, {"name": "opt"}]
+    }
+    assert scryfall_api.fetch_card_market_info("opt")["cmc"] == 1
+    assert scryfall_api.fetch_card_market_info("Fire")["name"] == "Fire // Ice"
+    assert len(scryfall.calls) == 1
+
+
+@pytest.fixture
+def ligamagic(monkeypatch, isolated_data_dir):
+    monkeypatch.setattr(ligamagic_prices, "_paused_until", 0.0)
+    monkeypatch.setattr(ligamagic_prices, "_misses", {})
+    calls = []
+
+    def use(result):
+        def get(url, **kwargs):
+            calls.append(url)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        monkeypatch.setattr(ligamagic_prices.requests, "get", get)
+        return calls
+
+    return use
+
+
+@pytest.mark.parametrize("result", [requests.ConnectTimeout(), reply(403), reply(429)])
+def test_ligamagic_down_is_asked_only_once(ligamagic, result):
+    calls = ligamagic(result)
+    assert [ligamagic_prices.fetch_ligamagic_brl(n) for n in ("Opt", "Shock")] == [None, None]
+    assert len(calls) == 1
+    assert "estimativas" in ligamagic_prices.get_last_warning()
+
+
+def test_ligamagic_price_is_cached(ligamagic):
+    calls = ligamagic(reply(text='<span class="preco">R$ 1.234,50</span>'))
+    assert ligamagic_prices.fetch_ligamagic_brl("Opt") == 1234.5
+    assert ligamagic_prices.fetch_ligamagic_brl("Opt") == 1234.5
+    assert len(calls) == 1

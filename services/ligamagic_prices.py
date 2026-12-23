@@ -11,7 +11,6 @@ import json
 import re
 import time
 from pathlib import Path
-from typing import Any
 from urllib.parse import quote_plus
 
 import requests
@@ -22,12 +21,18 @@ from services.config import DATA_DIR
 CACHE_DIR = DATA_DIR / "cache" / "ligamagic"
 CACHE_TTL_SECONDS = 60 * 60 * 12  # 12h
 REQUEST_TIMEOUT = 12
+# Sem isso, com o site fora do ar cada carta esperaria o timeout inteiro.
+PAUSE_AFTER_FAILURE_SECONDS = 60 * 5
+MISS_TTL_SECONDS = 60 * 10
+BLOCKED_STATUS = frozenset({403, 429, 503})
 USER_AGENT = (
     "Mozilla/5.0 (compatible; AzoriusDeckbuilder/1.0; +https://github.com/local)"
 )
 
 # Aviso compartilhado com a UI quando a fonte BRL falha.
 _last_warning: str | None = None
+_paused_until = 0.0
+_misses: dict[str, float] = {}
 
 
 def get_last_warning() -> str | None:
@@ -42,6 +47,17 @@ def clear_last_warning() -> None:
 def _set_warning(message: str) -> None:
     global _last_warning
     _last_warning = message
+
+
+_UNAVAILABLE = (
+    "A LigaMagic não respondeu; os preços são estimativas pela cotação do dólar."
+)
+
+
+def _pause() -> None:
+    global _paused_until
+    _paused_until = time.time() + PAUSE_AFTER_FAILURE_SECONDS
+    _set_warning(_UNAVAILABLE)
 
 
 def _cache_path(card_name: str) -> Path:
@@ -133,6 +149,12 @@ def fetch_ligamagic_brl(card_name: str) -> float | None:
     if cached is not None:
         return cached
 
+    if time.time() < _paused_until:
+        _set_warning(_UNAVAILABLE)
+        return None
+    if time.time() - _misses.get(name.lower(), 0.0) < MISS_TTL_SECONDS:
+        return None
+
     # Página de carta direta; fallback para busca textual.
     urls = [
         f"https://www.ligamagic.com.br/?view=cards/card&card={quote_plus(name)}",
@@ -143,8 +165,11 @@ def fetch_ligamagic_brl(card_name: str) -> float | None:
     for url in urls:
         try:
             response = requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT)
-        except requests.RequestException as exc:
-            _set_warning(f"LigaMagic indisponível ({exc.__class__.__name__}).")
+        except requests.RequestException:
+            _pause()
+            return None
+        if response.status_code in BLOCKED_STATUS:
+            _pause()
             return None
         if response.status_code != 200 or not response.text:
             continue
@@ -153,30 +178,6 @@ def fetch_ligamagic_brl(card_name: str) -> float | None:
             _write_cache(name, price)
             return price
 
+    _misses[name.lower()] = time.time()
     _set_warning("Preço LigaMagic não encontrado para uma ou mais cartas.")
     return None
-
-
-def lookup_prices_brl(card_names: list[str]) -> list[dict[str, Any]]:
-    """Resolve nomes com preço BRL (found=False se falhar)."""
-    results: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for raw in card_names or []:
-        if not isinstance(raw, str):
-            continue
-        query = raw.strip()
-        if not query or query.lower() in seen:
-            continue
-        seen.add(query.lower())
-        brl = fetch_ligamagic_brl(query)
-        results.append(
-            {
-                "query": query,
-                "name": query,
-                "brl": brl,
-                "currency": "BRL",
-                "source": "ligamagic" if brl is not None else None,
-                "found": brl is not None,
-            }
-        )
-    return results

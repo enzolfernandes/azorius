@@ -401,7 +401,8 @@ do tipo "Observação: aqui são...", floreios, ou notas sobre o que é ou não 
 A lista deve ser crua, no estilo de importação do MTG Arena / Moxfield. \
 Prosa curta de discussão (fora dos blocos de lista) só é permitida nos Passos 1–5; a lista em si \
 permanece no formato acima.
-5. EXEMPLO DE BLOCO VÁLIDO:
+5. CORTES: para tirar cartas já sugeridas, liste-as num bloco "# Cortes"; o app as remove da lista.
+6. EXEMPLO DE BLOCO VÁLIDO:
 # Terrenos
 14x Mountain
 1x Command Tower
@@ -422,6 +423,8 @@ REGRA DE SAÍDA (igual ao Deckbuilder):
 3. Cabeçalhos "# Categoria".
 4. Lista crua sem prosa nas linhas de carta.
 5. Prosa curta só fora dos blocos de lista.
+6. O que sai do deck vai SEMPRE num bloco "# Cortes" e o que entra num bloco "# Entradas". \
+O app lê esses títulos para atualizar a lista do jogador.
 
 Comece pedindo a lista colada (se ainda não veio) + comandante/bracket/budget se faltarem."""
 
@@ -468,31 +471,33 @@ def chat_deckbuilder_upgrade(
     )
 
 
-def narrate_autopilot_deck(
+_LIST_LINE_RE = re.compile(r"^\s*(?:#|[-*•]?\s*\d+\s*[xX]?\s)")
+
+
+def introduce_autopilot_deck(
     provider: AIProvider,
     export_list: str,
     *,
     commander_name: str,
     bracket: int,
-    total_price_brl: float,
+    themes: list[str],
 ) -> str:
-    """Uma frase curta de apresentação; a lista oficial já veio do Python."""
+    """Uma ou duas frases sobre o plano do deck; vazio se o LLM falhar.
+
+    A lista nunca passa pela resposta do modelo: quem a anexa é o app.
+    """
     system = (
-        "Você apresenta decks Commander. Receberá uma lista OFICIAL gerada em Python. "
-        "Responda com UMA ou DUAS frases de abertura em português e, em seguida, "
-        "reproduza a lista EXATAMENTE como recebida (mesmos nomes, quantidades e headers). "
-        "Não altere a lista."
+        "Você apresenta decks de Commander em português. Com base na lista recebida, "
+        "escreva UMA ou DUAS frases sobre como o deck pretende vencer. "
+        "Cite só cartas da lista. Não repita a lista, não use títulos nem fale de preço."
     )
     user = (
-        f"Comandante: {commander_name}\n"
-        f"Bracket: {bracket}\n"
-        f"Orçamento estimado (BRL LigaMagic do motor): R$ {total_price_brl}\n\n"
-        f"{export_list}"
+        f"Comandante: {commander_name}\nBracket: {bracket}\n"
+        f"Temas: {', '.join(themes) or 'não identificados'}\n\n{export_list}"
     )
     try:
-        return provider.quick_chat(system, user)
+        raw = provider.quick_chat(system, user)
     except ProviderError:
-        return (
-            f"Deck gerado para **{commander_name}** (Bracket {bracket}).\n\n"
-            f"{export_list}"
-        )
+        return ""
+    prose = [line.strip() for line in raw.splitlines() if not _LIST_LINE_RE.match(line)]
+    return " ".join(line for line in prose if line)

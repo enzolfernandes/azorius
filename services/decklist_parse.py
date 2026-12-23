@@ -13,6 +13,23 @@ HEADER_RE = re.compile(r"^#\s+(.+?)\s*$")
 CARD_LINE_RE = re.compile(
     r"^\s*(\d+)\s*[xX]\s+(.+?)\s*$"
 )
+# Listas coladas também usam "14 Island" (Moxfield, Arena, Archidekt). Só vale
+# para texto colado: na prosa do assistente, "3 formas de vencer" não é carta.
+PASTED_LINE_RE = re.compile(r"^(?:SB:\s*)?(\d+)\s*[xX]?\s+(.+?)\s*$")
+# Edição e número de colecionador no fim da linha: "(CMM) 464 *F*".
+_PRINTING_RE = re.compile(r"\s+\([A-Za-z0-9]{2,6}\)(?:\s+[A-Za-z0-9★†-]*\d[A-Za-z0-9★†-]*)?(?=\s|$)")
+_PASTED_SECTION_RE = re.compile(
+    r"^(?:#+|//)?\s*(deck|main ?deck|main ?board|commanders?|comandantes?|companion|"
+    r"side ?board|maybe ?board|considering|tokens|about)\s*(?:\(\d+\))?\s*:?$",
+    re.IGNORECASE,
+)
+# "Creatures (30)" ou "Terrenos (36):", sem marcador de seção.
+_COUNTED_SECTION_RE = re.compile(r"^([^\d(]+?)\s*\(\d+\)\s*:?$")
+# Seções que não fazem parte das 100 cartas.
+_OUTSIDE_DECK = ("side", "maybe", "considering", "tokens", "about", "companion")
+_CUT_WORDS = frozenset(
+    "corte cortes cortar saída saídas saida saidas sai saem retirar cut cuts".split()
+)
 
 
 @dataclass
@@ -36,17 +53,29 @@ class ParsedDeckMessage:
         return bool(self.blocks)
 
 
+def is_cut_section(title: str) -> bool:
+    """True para blocos com cartas a retirar ("# Cortes", "# Saídas")."""
+    words = re.findall(r"\w+", (title or "").lower())
+    return bool(_CUT_WORDS.intersection(words)) and not words[0].startswith("entra")
+
+
+def _clean_card_name(rest: str) -> str:
+    """Tira edição, acabamento e tags, deixando o nome para busca."""
+    name = _PRINTING_RE.sub(" ", rest)
+    name = re.sub(r"\s*\[[^\]]*\]\s*", " ", name)
+    name = re.sub(r"\s*\([^)]*\)\s*", " ", name)
+    name = re.sub(r"\s+\*\w+\*", " ", name)
+    name = re.sub(r"\s+[#^].*$", " ", name)
+    return re.sub(r"\s+", " ", name).strip()
+
+
 def parse_card_line(line: str) -> tuple[int, str] | None:
     """Extrai (quantidade, nome) de uma linha Nx Nome; None se inválida."""
     match = CARD_LINE_RE.match(line.strip())
     if not match:
         return None
     qty = int(match.group(1))
-    rest = match.group(2).strip()
-    # Remove tags [Removal] e edições (cmm) do nome canônico de busca.
-    name = re.sub(r"\s*\[[^\]]*\]\s*", " ", rest)
-    name = re.sub(r"\s*\([^)]*\)\s*", " ", name)
-    name = re.sub(r"\s+", " ", name).strip()
+    name = _clean_card_name(match.group(2))
     if qty < 1 or not name:
         return None
     return qty, name
@@ -109,20 +138,67 @@ def parse_decklist_text(text: str) -> ParsedDeckMessage:
     )
 
 
-def parse_pasted_decklist(text: str) -> list[tuple[int, str]]:
-    """Normaliza lista colada (Nx Nome ou Nomes soltos = 1x)."""
-    entries: list[tuple[int, str]] = []
+def parse_pasted_sections(text: str) -> list[tuple[str, int, str]]:
+    """Lê lista colada em (seção, quantidade, nome), somando repetições.
+
+    Aceita "14x Island", "14 Island", "1 Sol Ring (CMM) 464" e nomes soltos.
+    Sideboard, maybeboard e afins ficam de fora.
+    """
+    section = "Deck"
+    skipping = False
+    order: list[tuple[str, str]] = []
+    totals: dict[tuple[str, str], tuple[int, str]] = {}
     for line in (text or "").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
+        stripped = line.strip().lstrip("-*•").strip()
+        if not stripped:
             continue
-        parsed = parse_card_line(stripped)
-        if parsed:
-            entries.append(parsed)
+        known = _PASTED_SECTION_RE.match(stripped)
+        if known:
+            title = known.group(1).lower()
+            skipping = title.startswith(_OUTSIDE_DECK)
+            section = "Comandante" if title.startswith("com") else "Deck"
             continue
-        # Nome cru sem quantidade.
-        if not stripped.startswith("-") and len(stripped) > 1:
-            name = re.sub(r"^\d+\s+", "", stripped).strip()
-            if name:
-                entries.append((1, name))
-    return entries
+        if stripped.startswith(("#", "//")):
+            skipping = False
+            section = stripped.lstrip("#/").strip() or "Deck"
+            continue
+        counted = _COUNTED_SECTION_RE.match(stripped)
+        if counted:
+            skipping = False
+            section = counted.group(1)
+            continue
+        if skipping or stripped.upper().startswith("SB:"):
+            continue
+        match = PASTED_LINE_RE.match(stripped)
+        qty = int(match.group(1)) if match else 1
+        name = _clean_card_name(match.group(2) if match else stripped)
+        if qty < 1 or len(name) < 2:
+            continue
+        key = (section, name.lower())
+        if key not in totals:
+            order.append(key)
+            totals[key] = (0, name)
+        totals[key] = (totals[key][0] + qty, totals[key][1])
+    return [(key[0], *totals[key]) for key in order]
+
+
+def parse_pasted_decklist(text: str) -> list[tuple[int, str]]:
+    """Lista colada como (quantidade, nome), sem as seções."""
+    return [(qty, name) for _section, qty, name in parse_pasted_sections(text)]
+
+
+def normalize_pasted_text(text: str, names: dict[str, str] | None = None) -> str:
+    """Reescreve a lista colada no formato do app: "# Seção" e "Nx Nome".
+
+    `names` troca o nome colado (em minúsculas) pelo oficial em inglês.
+    """
+    lines: list[str] = []
+    current: str | None = None
+    for section, qty, name in parse_pasted_sections(text):
+        if section != current:
+            if lines:
+                lines.append("")
+            lines.append(f"# {section}")
+            current = section
+        lines.append(f"{qty}x {(names or {}).get(name.lower(), name)}")
+    return "\n".join(lines)
