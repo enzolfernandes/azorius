@@ -93,8 +93,8 @@ senha, e o convidado só no juiz de mesa.
 O menu tem **Juiz**, **Mesa**, **Decks** e **Ajustes**, no computador e no celular. No Juiz, toque no
 nome de uma carta para ver a arte e no número de uma regra para ler o texto oficial (em inglês).
 
-Em **Ajustes** há três visuais no tema da guilda Azorius: **Faixa azul**, **Fundo azul** e **Moldura
-de decreto**. Cada um tem cores claras, escuras ou iguais às do aparelho e lembra a própria escolha.
+Em **Ajustes** há três visuais, com os nomes das colunas do Senado Azorius: **Sova** (barra azul),
+**Lyev** (azul na tela toda) e **Jelenn** (moldura de decreto). Cada um tem cores claras, escuras ou iguais às do aparelho e lembra a própria escolha.
 A sala do juiz de mesa e a tela de entrada usam o visual escolhido, mas os convidados não têm acesso aos Ajustes.
 
 ## Voz
