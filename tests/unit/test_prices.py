@@ -58,7 +58,6 @@ def test_old_rate_beats_the_fixed_one_when_the_bank_is_down(bcb):
     bcb.restart()
     bcb.now += prices.RATE_TTL_SECONDS * 20
     assert prices.dollar_rate().value == 5.6635
-    assert "Banco Central, 22/12/2026" in prices.describe_estimate()
 
 
 @pytest.mark.parametrize(
@@ -67,12 +66,11 @@ def test_old_rate_beats_the_fixed_one_when_the_bank_is_down(bcb):
      [{"data": "22/12/2026", "valor": "nan"}]],
 )
 def test_without_any_answer_uses_the_reserve_and_waits_before_retrying(bcb, answer):
-    bcb.replies = [answer, PTAX]
+    bcb.replies = [answer, [{"data": "23/12/2026", "valor": "5.70"}]]
     assert prices.dollar_rate() is prices.FALLBACK_RATE
-    assert "valor de reserva" in prices.describe_estimate()
     assert bcb.calls == 1
     bcb.now += prices.RETRY_AFTER_FAILURE_SECONDS + 1
-    assert prices.dollar_rate().fallback is False
+    assert prices.dollar_rate() == prices.DollarRate(5.7, date(2026, 12, 23))
 
 
 @pytest.mark.parametrize("usd", [None, "abc", -1.0])

@@ -33,11 +33,10 @@ REQUEST_TIMEOUT = 10
 class DollarRate:
     value: float
     day: date
-    fallback: bool = False
 
 
 # PTAX de venda de 22/12/2026; só vale se nunca houve resposta do Banco Central.
-FALLBACK_RATE = DollarRate(5.6635, date(2026, 12, 22), fallback=True)
+FALLBACK_RATE = DollarRate(5.6635, date(2026, 12, 22))
 
 _lock = threading.Lock()
 _current: DollarRate | None = None
@@ -107,17 +106,6 @@ def dollar_rate() -> DollarRate:
             _current = cached[0] if cached else (_current or FALLBACK_RATE)
             _refresh_at = now + RETRY_AFTER_FAILURE_SECONDS
         return _current
-
-
-def describe_estimate() -> str:
-    """Ex.: "dólar a R$ 5,66 (Banco Central, 22/12/2026), com erro típico…"."""
-    rate = dollar_rate()
-    value = f"{rate.value:.2f}".replace(".", ",")
-    origin = "valor de reserva" if rate.fallback else "Banco Central"
-    return (
-        f"dólar a R$ {value} ({origin}, {rate.day:%d/%m/%Y}), "
-        "com erro típico de 20% por carta (medido em 23/12/2026)"
-    )
 
 
 def estimate_brl_from_usd(usd: float | None) -> float | None:
