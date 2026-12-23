@@ -1,16 +1,20 @@
 """Trocas que levam um deck pronto a outro bracket. Determinístico e sem rede.
 
-Descer tira só o que o bracket não aceita e repõe na mesma função. Subir troca
-as cartas mais fracas de cada função por Game Changers e cartas mais fortes.
+O bracket de uma lista é o maior entre o que as cartas pedem e o que o ritmo
+pede (`deck_speed`). Descer tira o que o bracket não aceita e, se o deck ainda
+for rápido demais, troca as cartas mais rápidas por outras do tema. Subir
+primeiro garante o que faz a lista ser do bracket pedido e só depois melhora o
+resto; se não der para chegar lá, não propõe troca nenhuma.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from .card_roles import LAND
+from .card_preview import format_brl_label
+from .card_roles import LAND, RAMP, SYNERGY
 from .deck_brackets import BRACKETS, flag_limits
 from .deck_selection import (
     Candidate,
@@ -19,10 +23,17 @@ from .deck_selection import (
     basic_lands,
 )
 from .deck_composition import SPELL_ROLE_FILL_ORDER
+from .deck_speed import SPEED_BANDS, THREAT, TUTOR, pace, read_card, speed_bracket
+from .deck_themes import Theme, synergy_score
 from .spellbook import Combo, front_name
 
 MAX_UPGRADES = 10
 MIN_UPGRADE_GAIN = 0.15
+# Trocas só de ritmo, sem carta vetada: teto e ganho mínimo de cada uma.
+MAX_PACE_SWAPS = 45
+MIN_PACE_DROP = 0.05
+MAX_PACE_COST = 6
+MIN_RAMP = 6
 # Subir tem de alcançar as Game Changers que o bracket permite, já a partir do 3.
 UPGRADE_GAME_CHANGER_BONUS = 0.4
 # Fortes só com o deck montado em volta; o app não as sugere sozinho.
@@ -36,6 +47,10 @@ NEEDS_BUILD_AROUND = frozenset(
         "Thassa's Oracle", "The Tabernacle at Pendrell Vale", "Underworld Breach",
     )
 )
+
+PACE_REASON = "acelera demais o deck"
+# Turno estimado de uma lista de cartas (sem o comandante e sem os básicos).
+TurnLookup = Callable[[list[Candidate]], float]
 
 _FLAG_ORDER = ("land_denial", "fast_mana", "game_changers", "extra_turns")
 _FLAG_LABELS = {
@@ -64,6 +79,8 @@ class DeckFacts:
     commanders: list[Candidate]
     cards: list[Candidate]
     combos: tuple[Combo, ...] = ()
+    # Turno em que o deck ameaça vencer; None quando não foi estimado.
+    turn: float | None = None
 
     @property
     def everything(self) -> list[Candidate]:
@@ -77,8 +94,21 @@ class DeckFacts:
         return [c for c in self.combos if c.certain]
 
 
-def problems(facts: DeckFacts, bracket: int) -> list[str]:
-    """Por que a lista não cabe no bracket; vazio quando cabe."""
+def turn_text(turn: float) -> str:
+    """8,4; e 10 em vez de 10,0."""
+    return f"{turn:.1f}".removesuffix(".0").replace(".", ",")
+
+
+def _pace_text(turn: float, bracket: int) -> str:
+    start = next(start for start, band in SPEED_BANDS if band == bracket)
+    return (
+        f"ritmo, ameaça vencer por volta do turno {turn_text(turn)} "
+        f"e o Bracket {bracket} pede {turn_text(start)} ou mais"
+    )
+
+
+def card_problems(facts: DeckFacts, bracket: int) -> list[str]:
+    """O que nas cartas não cabe no bracket, sem olhar o ritmo."""
     found = []
     for flag, limit in flag_limits(bracket).items():
         names = [c.name for c in facts.with_flag(flag)]
@@ -90,8 +120,16 @@ def problems(facts: DeckFacts, bracket: int) -> list[str]:
     return found
 
 
+def problems(facts: DeckFacts, bracket: int) -> list[str]:
+    """Por que a lista não cabe no bracket; vazio quando cabe."""
+    found = card_problems(facts, bracket)
+    if facts.turn is not None and speed_bracket(facts.turn) > bracket:
+        found.append(_pace_text(facts.turn, bracket))
+    return found
+
+
 def lowest_bracket(facts: DeckFacts) -> int:
-    """Menor bracket que aceita a lista. O 1 e o 2 têm os mesmos limites."""
+    """Menor bracket que aceita a lista: o maior entre cartas e ritmo."""
     return next(b for b in sorted(BRACKETS) if not problems(facts, b))
 
 
@@ -148,6 +186,8 @@ class Plan:
     cut_reasons: dict[str, str] = field(default_factory=dict)
     unfilled: list[Candidate] = field(default_factory=list)
     over_budget: bool = False
+    # Subida que não chega ao bracket: o motivo, e nenhuma troca.
+    blocked: str = ""
 
     @property
     def incoming(self) -> list[Candidate]:
@@ -202,6 +242,81 @@ def _builder(
     return builder
 
 
+def _slower_options(
+    builder: DeckBuilder, removable: Iterable[Candidate], themes: list[Theme]
+) -> list[tuple[Candidate, Candidate]]:
+    """Pares (sai, entra), do que mais desacelera ao que menos.
+
+    Entra carta do tema do comandante; sem tema reconhecido, qualquer uma da
+    mesma função. Ramp também pode virar carta do tema, mas nunca abaixo de
+    `MIN_RAMP`, para o deck continuar jogável.
+    """
+    themed = [
+        c
+        for c in builder.by_role.get(SYNERGY, [])
+        if synergy_score(c.card, themes) > 0
+    ]
+    read = {c.name: read_card(c.card, themes) for c in removable}
+    drops = {name: pace(card) for name, card in read.items()}
+    options = []
+    for old in removable:
+        if read[old.name].kind not in (THREAT, TUTOR, RAMP):
+            continue  # Compra e remoção quase não mexem no ritmo.
+        same = builder.by_role.get(old.role, [])
+        for new in themed if themed and old.role in (SYNERGY, RAMP) else same:
+            if new.card["cmc"] > MAX_PACE_COST:
+                continue
+            drop = drops[old.name] - pace(read_card(new.card, themes))
+            if drop > MIN_PACE_DROP:
+                # Entre cartas igualmente lentas, a mais temática e barata.
+                score = drop + 0.3 * min(1.0, synergy_score(new.card, themes))
+                score -= min(new.cost, 500.0) / 100
+                options.append((score, old.name, new.name, old, new))
+    options.sort(key=lambda o: (-o[0], o[1], o[2]))
+    pairs, used = [], set(builder.names)
+    left = {c.name for c in removable}
+    spare_ramp = sum(c.role == RAMP for c in builder.chosen) - MIN_RAMP
+    for _score, out, name, old, new in options:
+        if out in left and name not in used:
+            if old.role == RAMP and new.role != RAMP:
+                if spare_ramp <= 0:
+                    continue
+                spare_ramp -= 1
+            left.discard(out)
+            used.add(name)
+            pairs.append((old, new))
+    return pairs[:MAX_PACE_SWAPS]
+
+
+def _slow_down(
+    builder: DeckBuilder,
+    pairs: list[tuple[Candidate, Candidate]],
+    bracket: int,
+    turn_of: TurnLookup,
+) -> list[Candidate]:
+    """Aplica o menor número de trocas que põe o ritmo no bracket; devolve as saídas."""
+
+    def slow_enough(count: int) -> bool:
+        gone = {old.name for old, _new in pairs[:count]}
+        cards = [c for c in builder.chosen if c.name not in gone]
+        return speed_bracket(turn_of([*cards, *(new for _old, new in pairs[:count])])) <= bracket
+
+    low, high = 0, len(pairs)
+    if not slow_enough(high):
+        # Não chega nem com todas: trocar meio deck sem mudar o bracket não serve.
+        return []
+    while low < high:
+        middle = (low + high) // 2
+        if slow_enough(middle):
+            high = middle
+        else:
+            low = middle + 1
+    for old, new in pairs[:high]:
+        builder.remove(old)
+        builder.add(new)
+    return [old for old, _new in pairs[:high]]
+
+
 def plan_descent(
     facts: DeckFacts,
     pool: list[Candidate],
@@ -210,9 +325,12 @@ def plan_descent(
     identity: set[str],
     budget: float | None,
     price_of: PriceLookup,
+    turn_of: TurnLookup,
+    themes: list[Theme],
+    locked: frozenset[str] = frozenset(),
     banned: frozenset[str] = frozenset(),
 ) -> Plan:
-    """Tira o que o bracket não aceita e repõe com cartas sem restrição."""
+    """Tira o que o bracket não aceita e o que deixa o deck rápido demais."""
     cuts = cards_to_cut(facts, bracket)
     outs = [c for c in facts.cards if c.name in cuts]
     present = {c.name for c in facts.everything} | banned
@@ -230,6 +348,17 @@ def plan_descent(
     for out in outs:
         if builder.fill((out.role,), 1) and out.role != LAND:
             builder.fill(SPELL_ROLE_FILL_ORDER, 1)
+    if speed_bracket(turn_of(builder.chosen)) > bracket:
+        removable = [c for c in builder.chosen if c.role != LAND and c.name not in locked]
+        pairs = _slower_options(builder, removable, themes)
+        if budget is not None:
+            pairs = [(old, new) for old, new in pairs if new.cost <= budget]
+        for old in _slow_down(builder, pairs, bracket, turn_of):
+            if old.name not in kept:
+                continue  # Tinha acabado de entrar; já deu a vez a outra.
+            cuts[old.name] = PACE_REASON
+            outs.append(old)
+            kept.discard(old.name)
     for card in builder.chosen:
         builder.price(card)
     fits = budget is None or builder.fit_budget(budget)
@@ -243,6 +372,60 @@ def plan_descent(
     return plan
 
 
+def _routes(bracket: int) -> list[tuple[str, int]]:
+    """Caminhos para a lista passar do bracket de baixo: categoria e quantidade."""
+    if bracket < 3:
+        return []
+    below, here = flag_limits(bracket - 1), flag_limits(bracket)
+    return [
+        (flag, below[flag] + 1)
+        for flag in ("game_changers", "fast_mana", "extra_turns")
+        if below[flag] + 1 <= here[flag]
+    ]
+
+
+def _choose_entry(
+    builder: DeckBuilder, options: list[Candidate], count: int, budget: float | None
+) -> tuple[list[Candidate], float]:
+    """As `count` melhores que cabem no orçamento, e quanto custa o mínimo."""
+    if len(options) < count:
+        return [], float("inf")
+    while True:
+        cheapest = sorted(options, key=lambda c: (c.cost, -c.value, c.name))[:count]
+        floor = sum(c.cost for c in cheapest)
+        if budget is None:
+            chosen = sorted(options, key=lambda c: (-c.value, c.name))[:count]
+        elif floor > budget:
+            chosen = cheapest
+        else:
+            chosen = cheapest
+            for card in sorted(options, key=lambda c: (-c.value, c.name)):
+                worst = min(chosen, key=lambda c: (c.value, c.name))
+                spent = sum(c.cost for c in chosen) - worst.cost + card.cost
+                if card not in chosen and card.value > worst.value and spent <= budget:
+                    chosen = [c for c in chosen if c is not worst] + [card]
+        # O preço consultado pode desmentir a estimativa; aí a escolha recomeça.
+        fresh = [c for c in chosen if not c.priced]
+        if not fresh:
+            total = sum(c.cost for c in chosen)
+            return (chosen if budget is None or total <= budget else []), floor
+        for card in fresh:
+            builder.price(card)
+
+
+def _enter(builder: DeckBuilder, card: Candidate, removable: list[Candidate]) -> bool:
+    """Põe a carta no lugar da mais fraca da mesma função; senão, da mais fraca."""
+    inside = [c for c in removable if c.name in builder.names]
+    same = [c for c in inside if c.role == card.role]
+    spells = [c for c in inside if c.role != LAND]
+    out = min(same or spells or inside, key=lambda c: (c.value, c.name), default=None)
+    if out is None or not builder.allowed(card, out):
+        return False
+    builder.remove(out)
+    builder.add(card)
+    return True
+
+
 def plan_climb(
     facts: DeckFacts,
     pool: list[Candidate],
@@ -251,11 +434,14 @@ def plan_climb(
     identity: set[str],
     budget: float | None,
     price_of: PriceLookup,
+    turn_of: TurnLookup,
     locked: frozenset[str] = frozenset(),
     banned: frozenset[str] = frozenset(),
 ) -> Plan:
-    """Até `MAX_UPGRADES` trocas pelo maior ganho de nota, dentro da função.
+    """Leva a lista até o bracket pedido, ou explica por que não dá.
 
+    Primeiro entra o que faz a lista ser do bracket; o resto do dinheiro vai
+    para até `MAX_UPGRADES` trocas pelo maior ganho de nota, dentro da função.
     `locked` são cartas do jogador que não saem, como peças de combo.
     """
     present = {c.name for c in facts.everything} | banned
@@ -267,14 +453,73 @@ def plan_climb(
         and c.name.lower() not in NEEDS_BUILD_AROUND
     ]
     owned = [_own(c) for c in facts.cards]
-    # As do jogador também são opção: se o dinheiro acabar, a original volta.
-    builder = _builder(facts, [*fresh, *owned], bracket, identity, price_of)
-    for card in owned:
-        builder.add(card)
-    original = set(builder.names)
+    original = {c.name for c in owned}
     removable = [c for c in owned if c.name not in locked and not c.flags]
 
-    for _ in range(MAX_UPGRADES):
+    def start() -> DeckBuilder:
+        # As do jogador também são opção: se o dinheiro acabar, a original volta.
+        builder = _builder(facts, [*fresh, *owned], bracket, identity, price_of)
+        for card in owned:
+            builder.add(card)
+        return builder
+
+    def reached(cards: list[Candidate]) -> int:
+        after = DeckFacts(facts.commanders, cards, facts.combos, turn_of(cards))
+        return lowest_bracket(after)
+
+    entry: list[Candidate] = []
+    routes = _routes(bracket)
+    cheapest = float("inf")
+    for flag, needed in routes:
+        builder = start()
+        count = needed - builder.flags[flag]
+        options = [c for c in fresh if flag in c.flags and builder.allowed(c)]
+        entry, floor = _choose_entry(builder, options, count, budget)
+        cheapest = min(cheapest, floor)
+        if entry and all(_enter(builder, card, removable) for card in entry):
+            break
+        entry = []
+    if routes and not entry:
+        if cheapest < float("inf") and budget is not None and cheapest > budget:
+            return Plan(
+                blocked=f"não cabe em {format_brl_label(budget)}. As cartas mais baratas que achei "
+                f"para a lista ser desse bracket somam {format_brl_label(cheapest)} (estimativa)"
+            )
+        return Plan(blocked="não achei nas cores do comandante cartas que levem a lista até lá")
+
+    keep = frozenset(c.name for c in entry)
+    if _routes(bracket):
+        sizes = (MAX_UPGRADES, MAX_UPGRADES // 2, 0)
+    else:
+        # Nenhuma carta define o Bracket 2: quem leva a lista até lá é o ritmo.
+        sizes = (MAX_UPGRADES // 2, MAX_UPGRADES, 2 * MAX_UPGRADES, 3 * MAX_UPGRADES)
+    for size in sizes:
+        builder = start()
+        for card in entry:
+            _enter(builder, card, removable)
+        _upgrade(builder, removable, original, size - len(entry))
+        for card in builder.chosen:
+            builder.price(card)
+        if budget is not None:
+            builder.fit_budget(budget, keep)
+        if reached(builder.chosen) == bracket:
+            break
+    else:
+        return Plan(blocked="as trocas que achei não mudam o ritmo do deck o bastante")
+
+    outs = [c for c in owned if c.name not in builder.names]
+    ins = [c for c in builder.chosen if c.name not in original]
+    outs.sort(key=lambda c: (c.value, c.name))
+    ins.sort(key=lambda c: (c.name not in keep, -c.value, c.name))
+    lands_short = sum(c.role == LAND for c in outs) - sum(c.role == LAND for c in ins)
+    spells = [c for c in builder.chosen if c.role != LAND]
+    return _pair(outs, ins, basic_lands(spells, identity, lands_short))
+
+
+def _upgrade(
+    builder: DeckBuilder, removable: list[Candidate], original: set[str], count: int
+) -> None:
+    for _ in range(count):
         options = (
             (builder.gain(new, old), new, old)
             for old in removable
@@ -287,16 +532,3 @@ def plan_climb(
             break
         builder.remove(best[2])
         builder.add(best[1])
-    for card in builder.chosen:
-        builder.price(card)
-    fits = budget is None or builder.fit_budget(budget)
-
-    outs = [c for c in owned if c.name not in builder.names]
-    ins = [c for c in builder.chosen if c.name not in original]
-    outs.sort(key=lambda c: (c.value, c.name))
-    ins.sort(key=lambda c: (-c.value, c.name))
-    lands_short = sum(c.role == LAND for c in outs) - sum(c.role == LAND for c in ins)
-    spells = [c for c in builder.chosen if c.role != LAND]
-    plan = _pair(outs, ins, basic_lands(spells, identity, lands_short))
-    plan.over_budget = not fits
-    return plan

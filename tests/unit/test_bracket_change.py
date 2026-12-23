@@ -6,7 +6,7 @@ import pytest
 import requests
 
 from services import bracket_change, spellbook
-from services.bracket_change import change_bracket
+from services.bracket_change import SWAP_LINE, change_bracket
 from services.bracket_swaps import MAX_UPGRADES
 from services.deck_assembly import extract_entries_from_text, merge_entries, rebuild_from_messages
 from services.spellbook import Combo, DeckReport
@@ -21,6 +21,7 @@ EXTRA = [
     card("Warp B", rank=700, text="Take an extra turn after this one."),
     card("Peça A", rank=600, type_line="Creature — Elf"),
     card("Peça B", rank=500, type_line="Creature — Elf"),
+    *(card(f"lerdo {i}", rank=26_000, usd=0.1, cmc=6, type_line="Creature — Elf") for i in range(60)),
     card("Trava", rank=400, type_line="Enchantment"),
 ]
 
@@ -50,14 +51,15 @@ class World:
 def world(monkeypatch):
     world = World()
     known = {c["name"].lower(): c for c in [*world.pool, *EXTRA, card("Forest", rank=1, type_line="Basic Land — Forest")]}
-    known["elfa líder"] = {**card("Elfa Líder", rank=50), **ELVES}
+    known["elfa líder"] = {**card("Elfa Líder", rank=20_000), **ELVES}
     monkeypatch.setattr(bracket_change, "prefetch_cards", lambda names: None)
     monkeypatch.setattr(bracket_change, "fetch_pool_card", lambda name: known.get(name.lower()))
+    monkeypatch.setattr(bracket_change, "cheapest_usd", lambda names: {})
     monkeypatch.setattr(
         bracket_change, "fetch_game_changers", lambda: frozenset([*GAME_CHANGERS, "mana vault"])
     )
     monkeypatch.setattr(
-        bracket_change, "fetch_candidate_pool", lambda commander, themes: ([*world.pool, *EXTRA], [])
+        bracket_change, "fetch_candidate_pool", lambda commander, themes, **_: ([*world.pool, *EXTRA], [])
     )
     monkeypatch.setattr(bracket_change, "classify_deck", world.classify)
     monkeypatch.setattr(
@@ -150,17 +152,59 @@ def test_climbing_never_adds_land_denial_and_keeps_combo_pieces(world):
 
 
 def test_budget_limits_only_the_new_cards(world):
+    result = change_bracket(deck(*WEAK), 3, budget=60)
+    assert 0 < result["plan"].total <= 60
+    assert result["after"] == 3
+
+
+@pytest.mark.parametrize("target", [2, 3, 4, 5])
+def test_climbing_always_reaches_the_bracket_asked_for(world, target):
+    slow = [f"lerdo {i}" for i in range(20)]
+    text = deck(*slow, *WEAK[8:]).replace("10x Forest", "63x Forest")
+    result = change_bracket(text, target)
+    assert (result["before"], result["after"]) == (1, target)
+    assert f"**Bracket 1 → {target}:" in result["answer"]
+
+
+@pytest.mark.parametrize("target", [3, 4, 5])
+def test_climb_that_does_not_fit_the_budget_changes_nothing(world, target):
     text = deck(*WEAK)
-    result = change_bracket(text, 4, budget=20)
-    assert 0 < result["plan"].total <= 20
-    poor = change_bracket(text, 4, budget=1)
-    assert "gc" not in poor["answer"] and poor["after"] < 4
+    result = change_bracket(text, target, budget=1)
+    assert result["after"] == result["before"] == 1
+    assert "não cabe em R$ 1,00" in result["answer"] and "mais baratas que achei" in result["answer"]
+    assert "# Entradas" not in result["answer"]
+    assert final_names(text, result) == final_names(text, {"answer": ""})
+
+
+def test_cheapest_way_into_bracket_4_is_used_when_money_is_short(world):
+    # Quatro Game Changers custam R$ 200; dois turnos extras, R$ 10.
+    result = change_bracket(deck(*WEAK), 4, budget=12)
+    assert result["after"] == 4 and result["plan"].total <= 12
+
+
+def test_fast_list_without_restricted_cards_goes_down_to_bracket_1(world):
+    fast = [f"elf {i}" for i in range(20)]
+    text = deck(*fast, *WEAK[8:]).replace("10x Forest", "63x Forest")
+    result = change_bracket(text, 1)
+    assert result["before"] > 1 and result["after"] == 1
+    assert "Trocas de ritmo" in result["answer"]
+    after = final_names(text, result)
+    assert sum(after.values()) == 100
+
+
+def test_answer_swap_lines_are_recognized_by_the_screen(world):
+    result = change_bracket(deck("gc 0", *WEAK), 2)
+    lines = [m for line in result["answer"].split("\n") if (m := SWAP_LINE.match(line))]
+    assert [(m["out"], m["into"]) for m in lines] == [
+        (s.out.name, s.name) for s in result["plan"].swaps
+    ]
+    assert lines[0]["why_out"] == "Game Changer" and lines[0]["why_in"]
 
 
 def test_deck_already_there_changes_nothing(world):
     result = change_bracket(deck(*WEAK), 1)
     assert result["plan"] is None
-    assert "já cabe no Bracket 1" in result["answer"] and "# Cortes" not in result["answer"]
+    assert "já é Bracket 1" in result["answer"] and "# Cortes" not in result["answer"]
 
 
 def test_says_when_combos_were_not_checked(world):

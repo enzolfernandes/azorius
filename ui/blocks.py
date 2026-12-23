@@ -26,6 +26,8 @@ _SENTENCE = re.compile(r"^(.+?[.!?])(?=\s|$)")
 MAX_VERDICT_CHARS = 240
 STRIP_CARDS = 4
 LONG_MESSAGE_LINES = 12
+VISIBLE_SWAPS = 8
+GRID_CARDS = 12
 
 
 def _capitalize(text: str) -> str:
@@ -81,22 +83,71 @@ def _verdict(word: str, sentence: str, strip: str, ids: Iterator[str]) -> str:
     return f'<div class="az-verdict"><div class="az-verdict-top">{big}{phrase}</div>{strip}</div>'
 
 
+def _picture(name: str, image: str | None, ids: Iterator[str]) -> str:
+    """Imagem da carta, que amplia no toque; sem imagem, o nome no lugar dela."""
+    label = html.escape(name, quote=True)
+    face = (
+        f'<img src="{html.escape(image, quote=True)}" alt="{label}" loading="lazy">'
+        if image
+        else f'<span class="az-noart">{label}</span>'
+    )
+    return card_html(name, image, ids, face=face)
+
+
+def card_strip(cards: list[dict], ids: Iterator[str]) -> str:
+    """Até quatro cartas lado a lado."""
+    shown = [c for c in cards if c.get("image_url")][:STRIP_CARDS]
+    pictures = "".join(_picture(c["name"], c["image_url"], ids) for c in shown)
+    return f'<div class="az-strip">{pictures}</div>' if pictures else ""
+
+
+def _folded(label: str, body: str) -> str:
+    return f'<details class="az-more"><summary>{html.escape(label)}</summary>{body}</details>'
+
+
+def card_grid(cards: list[dict], ids: Iterator[str]) -> str:
+    """Imagens de um pacote de cartas; as que passam de doze abrem no toque."""
+
+    def grid(group: list[dict]) -> str:
+        pictures = "".join(_picture(c["name"], c.get("image_url"), ids) for c in group)
+        return f'<div class="az-grid">{pictures}</div>'
+
+    if not cards:
+        return ""
+    rest = cards[GRID_CARDS:]
+    more = _folded(f"Mais {len(rest)} cartas", grid(rest)) if rest else ""
+    return grid(cards[:GRID_CARDS]) + more
+
+
+def swap_rows(swaps: list[dict[str, str]], images: dict[str, str], ids: Iterator[str]) -> str:
+    """Trocas com as duas imagens: a que sai, apagada, e a que entra.
+
+    `images` vai do nome em minúsculas ao endereço da imagem.
+    """
+
+    def row(swap: dict[str, str]) -> str:
+        out, new = swap["out"], swap["into"]
+        why_out = f"<small>{html.escape(swap['why_out'])}</small>" if swap["why_out"] else ""
+        why_in = f"<small>{html.escape(swap['why_in'])}</small>" if swap["why_in"] else ""
+        return (
+            f'<div class="az-swap"><div class="out">{_picture(out, images.get(out.lower()), ids)}</div>'
+            f'<div>{_picture(new, images.get(new.lower()), ids)}</div>'
+            f"<p><span>Sai</span> <s>{html.escape(out)}</s>{why_out}"
+            f"<span>Entra</span> <b>{html.escape(new)}</b>{why_in}</p></div>"
+        )
+
+    rest = swaps[VISIBLE_SWAPS:]
+    shown = "".join(map(row, swaps[:VISIBLE_SWAPS]))
+    more = _folded(f"Mais {len(rest)} trocas", "".join(map(row, rest))) if rest else ""
+    return f'<div class="az-swaps">{shown}{more}</div>'
+
+
 def judge_answer(
     answer: str, cards: list[dict], rules: dict[str, str], ids: Iterator[str]
 ) -> str:
     """Resposta do juiz: veredito e cartas à vista; a explicação abre no toque."""
     word, sentence, rest = split_verdict(answer)
-    strip = "".join(
-        card_html(
-            c["name"],
-            c["image_url"],
-            ids,
-            face=f'<img src="{html.escape(c["image_url"], quote=True)}" '
-            f'alt="{html.escape(c["name"], quote=True)}">',
-        )
-        for c in [c for c in cards if c.get("image_url")][:STRIP_CARDS]
-    )
-    strip = f'<div class="az-strip">{strip}</div>' if strip else ""
+    strip = card_strip(cards, ids)
     if not (word or sentence):
         return strip + linkify_known_cards(rest, cards, rules, ids) + speech.button(rest)
     verdict = f"{word}. {sentence}" if word else sentence
@@ -105,6 +156,10 @@ def judge_answer(
         return top
     body = linkify_known_cards(rest, cards, rules, ids)
     return f'{top}<details class="az-more"><summary>Explicação</summary>{body}</details>'
+
+
+def folded_list(body: str) -> str:
+    return _folded("Listas e preços", body)
 
 
 def judge_draft(answer: str, ids: Iterator[str]) -> str:

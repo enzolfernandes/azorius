@@ -6,33 +6,48 @@ A escolha das trocas fica em `bracket_swaps`.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from .bracket_swaps import (
     UPGRADE_GAME_CHANGER_BONUS,
+    MAX_PACE_SWAPS,
+    PACE_REASON,
     DeckFacts,
     Plan,
     Swap,
+    card_problems,
     lowest_bracket,
     plan_climb,
     plan_descent,
     problems,
+    turn_text,
 )
 from .card_preview import format_brl_label
 from .card_roles import BOARD_WIPE, DRAW, LAND, RAMP, REMOVAL, SYNERGY
-from .deck_brackets import BRACKETS, bracket_flags
+from .deck_brackets import BRACKETS, PERMANENT_FAST_MANA, bracket_flags
 from .deck_engine import card_price, estimate_price, fetch_candidate_pool, fetch_game_changers
 from .deck_selection import build_candidates, is_basic_land, popularity, score_card
+from .deck_speed import BORDER, SPEED_BANDS, estimate_win_turn
 from .deck_themes import Theme, commander_themes, synergy_score
 from .decklist_parse import COMMANDER_SECTION, parse_pasted_sections
-from .scryfall_api import fetch_pool_card, prefetch_cards
+from .scryfall_api import cheapest_usd, fetch_pool_card, prefetch_cards
 from .spellbook import DeckReport, classify_deck, front_name
 
 # Uma carta nova pode fechar combo com o resto da lista; aí ela é vetada e a
 # escolha recomeça.
 MAX_ROUNDS = 3
+MANY_SWAPS = 30
+THEME_CARDS = 175
+SLOW_THEME_CARDS = 700
 SPELLBOOK_LINK = "commanderspellbook.com"
+
+# As linhas de troca da resposta; a tela as reconhece para mostrar as imagens.
+SWAP_LINE = re.compile(
+    r"^- Sai \*\*\[\[(?P<out>.+?)\]\]\*\*(?: \((?P<why_out>.*?)\))?"
+    r", entra \*\*(?P<into>.+?)\*\*(?: \((?P<why_in>.*)\))?$"
+)
 
 _ROLE_LABELS = {
     RAMP: "ramp", DRAW: "compra", REMOVAL: "remoção", BOARD_WIPE: "limpeza de mesa",
@@ -51,9 +66,15 @@ class _Deck:
     names: dict[str, str]
     missing: list[str]
     # Mais de uma cópia: o app não mexe.
-    repeated: frozenset[str]
+    quantities: dict[str, int]
+    # Total da lista e quanto disso são básicos.
     size: int
+    basics: int
     themes: list[Theme] = field(default_factory=list)
+
+    @property
+    def repeated(self) -> frozenset[str]:
+        return frozenset(name for name, qty in self.quantities.items() if qty > 1)
 
     @property
     def identity(self) -> set[str]:
@@ -115,10 +136,29 @@ def _read_deck(text: str, commander_name: str) -> _Deck | str:
         cards=[c for c in cards.values() if not is_basic_land(c)],
         names=names,
         missing=missing,
-        repeated=frozenset(name for name, qty in quantities.items() if qty > 1),
+        quantities=quantities,
         size=size,
+        basics=sum(quantities[c["name"]] for c in cards.values() if is_basic_land(c)),
         themes=list(themes.values()),
     )
+
+
+# O estimador só precisa saber que o básico é um terreno que entra desvirado.
+_BASIC = {"name": "Básico", "type_line": "Basic Land", "oracle_text": "", "cmc": 0.0}
+
+
+def _win_turn(deck: _Deck, cards: list[dict[str, Any]], report: DeckReport | None) -> float:
+    """Turno em que a lista ameaça vencer. Vaga aberta pelas trocas vira básico."""
+    entries = [(card, deck.quantities.get(card["name"], 1)) for card in cards]
+    slots = deck.basics + sum(deck.quantities[c["name"]] for c in deck.cards)
+    entries.append((_BASIC, max(0, slots - sum(qty for _card, qty in entries))))
+    by_key = {front_name(c["name"]): c["name"] for c in (*cards, *deck.commander_cards)}
+    combos = [
+        [by_key[front_name(name)] for name in combo.cards]
+        for combo in (report.combos if report is not None else ())
+        if combo.certain and all(front_name(name) in by_key for name in combo.cards)
+    ]
+    return estimate_win_turn(entries, deck.commander_cards, deck.themes, combos)
 
 
 def _facts(
@@ -130,7 +170,11 @@ def _facts(
     def scored(card: dict[str, Any]):
         flags = bracket_flags(card, game_changers)
         if report is not None:
-            flags |= report.flags.get(front_name(card["name"]), frozenset())
+            extra = report.flags.get(front_name(card["name"]), frozenset())
+            if "Planeswalker" in (card.get("type_line") or ""):
+                # O Spellbook conta a última habilidade; ela não é o plano do deck.
+                extra -= {"land_denial"}
+            flags |= extra
         return score_card(
             card,
             identity=deck.identity,
@@ -143,11 +187,24 @@ def _facts(
         commanders=[scored(c) for c in deck.commander_cards],
         cards=[scored(c) for c in cards],
         combos=report.combos if report is not None else (),
+        turn=_win_turn(deck, cards, report),
     )
 
 
 def _classify(deck: _Deck, cards: list[dict[str, Any]]) -> DeckReport | None:
     return classify_deck([c["name"] for c in deck.commander_cards], [c["name"] for c in cards])
+
+
+def _add_restricted(pool: list[dict[str, Any]], game_changers: frozenset[str]) -> None:
+    """Junta as cartas que definem os brackets altos; a busca só traz as populares."""
+    known = {card["name"].lower() for card in pool}
+    names = sorted((game_changers | PERMANENT_FAST_MANA) - known)
+    prefetch_cards(names)
+    cards = [card for name in names if (card := fetch_pool_card(name)) is not None]
+    prices = cheapest_usd([c["name"] for c in cards if c["prices"]["usd"] is None])
+    for card in cards:
+        usd = prices.get(card["name"].lower(), card["prices"]["usd"])
+        pool.append({**card, "prices": {**card["prices"], "usd": usd}})
 
 
 def _cards_after(deck: _Deck, plan: Plan) -> list[dict[str, Any]]:
@@ -178,36 +235,61 @@ def _entry_reason(swap: Swap, themes: list[Theme]) -> str:
     return ", ".join([_ROLE_LABELS[new.role], *reasons])
 
 
-def _bracket_label(bracket: int) -> str:
-    # Pela lista não dá para separar o 1 do 2: os limites são iguais.
-    return "1 ou 2" if bracket <= 2 else str(bracket)
-
-
 def _headline(before: int, after: int, target: int, plan: Plan | None) -> str:
     if plan is None:
         if before > target:
             return f"**Não dá para chegar ao Bracket {target} trocando cartas.**"
-        if before == target or target <= 2:
-            return f"**A lista já cabe no Bracket {target}, nada precisa sair.**"
-        return f"**Não achei troca que valha a pena para subir ao Bracket {target}.**"
+        return f"**A lista já é Bracket {target}, nada precisa mudar.**"
+    if plan.blocked:
+        return f"**Não subi para o Bracket {target}: {plan.blocked}.**"
     count = len(plan.swaps) + len(plan.unfilled)
     swaps = "1 troca" if count == 1 else f"{count} trocas"
-    head = f"**Bracket {_bracket_label(before)} → {target}: {swaps}.**"
     if after > target:
-        return f"{head} ⚠️ Ainda não cabe no {target}, veja abaixo."
-    if before < target and after < target:
-        return f"{head} O deck fica mais forte, mas a lista ainda cabe no Bracket {_bracket_label(after)}."
-    return head
+        closest = (
+            f"O mais perto é o {after}, com {swaps}"
+            if after < before
+            else f"Com {swaps} fica mais perto, mas ainda no {after}"
+        )
+        return f"**Não dá para chegar ao Bracket {target} trocando cartas. {closest}.**"
+    return f"**Bracket {before} → {target}: {swaps}.**"
+
+
+def _pace_line(before: DeckFacts, after: DeckFacts) -> str:
+    line = f"⏱️ Ritmo estimado: ameaça vencer por volta do turno {turn_text(before.turn)}"
+    if after.turn != before.turn:
+        line += f" → {turn_text(after.turn)}"
+    return f"{line}."
+
+
+def _pace_notes(after: DeckFacts, target: int) -> list[str]:
+    """Quando o ritmo está na divisa, ou fica atrás do bracket das cartas."""
+    notes = []
+    near = next((s for s, _band in SPEED_BANDS if abs(after.turn - s) <= BORDER), None)
+    if near is not None:
+        notes.append(
+            f"O ritmo ficou perto da divisa, que é no turno {turn_text(near)}: "
+            "a mesa pode ler para um lado ou para o outro."
+        )
+    slowest = next((s for s, band in SPEED_BANDS if band == target - 1), None)
+    if slowest is not None and after.turn >= slowest:
+        notes.append(
+            f"O que põe a lista no Bracket {target} são as cartas; pelo ritmo ela ainda é "
+            "mais lenta que a média dele."
+        )
+    return notes
 
 
 def _table_note(target: int) -> str:
     turns = BRACKETS[target].turns
     pace = (
-        f"no Bracket {target} a mesa espera uns {turns} turnos antes de alguém perder"
+        f"no Bracket {target} a Wizards espera uns {turns} turnos antes de alguém perder"
         if turns
         else f"no Bracket {target} vale tudo, inclusive cEDH"
     )
-    return f"Bracket também é intenção e ritmo, e isso a lista não mostra: {pace}. Combine com a mesa."
+    return (
+        "O turno é uma estimativa por partidas simuladas sem adversário, no método que o "
+        f"commanderbracket.app descreve; {pace}. A intenção do deck só a mesa conhece."
+    )
 
 
 def _money_notes(plan: Plan, budget: float | None) -> list[str]:
@@ -243,15 +325,19 @@ def _format_answer(
 ) -> str:
     start, end = lowest_bracket(before), lowest_bracket(after)
     parts = [_headline(start, end, target, plan)]
-    if start > 2:
+    parts.append(_pace_line(before, after))
+    if start > 2 or start > target:
         why = "\n".join(f"- {line}" for line in problems(before, start - 1))
-        parts.append(f"Hoje a lista pede Bracket {start}:\n{why}")
+        parts.append(f"Hoje a lista é Bracket {start}:\n{why}")
 
-    if plan is not None:
-        lines = []
+    if plan is not None and not plan.blocked:
+        lines, slower = [], []
         for swap in plan.swaps:
             reason = plan.cut_reasons.get(swap.out.name)
             # Entre colchetes a tela mostra a arte, mesmo de carta fora do deck.
+            if reason == PACE_REASON:
+                slower.append(f"- Sai **[[{swap.out.name}]]**, entra **{swap.name}**")
+                continue
             out = f"Sai **[[{swap.out.name}]]**" + (f" ({reason})" if reason else "")
             lines.append(f"- {out}, entra **{swap.name}** ({_entry_reason(swap, deck.themes)})")
         lines += [
@@ -259,13 +345,28 @@ def _format_answer(
             "sem substituta: escolha uma"
             for c in plan.unfilled
         ]
-        parts.append("\n".join(["Trocas:", *lines]))
+        if lines:
+            parts.append("\n".join(["Trocas:", *lines]))
+        if slower:
+            title = "Trocas de ritmo, saem as que aceleram e entram cartas mais lentas do tema:"
+            parts.append("\n".join([title, *slower]))
 
     notes = []
     if end > target:
         notes += [f"⚠️ Continua fora: {line}." for line in problems(after, target)]
-        if problems(DeckFacts(after.commanders, []), target):
+        if card_problems(DeckFacts(after.commanders, []), target):
             notes.append("O comandante também conta para o bracket, e ele não sai da lista.")
+        if after.turn is not None and not card_problems(after, target):
+            notes.append(
+                f"Nem {MAX_PACE_SWAPS} trocas deixariam o deck lento o bastante; "
+                "aí é outro deck, não um ajuste."
+            )
+    elif plan is not None and not plan.blocked:
+        notes += _pace_notes(after, target)
+    if plan is not None and len(plan.swaps) >= MANY_SWAPS:
+        notes.append(
+            f"São {len(plan.swaps)} trocas: talvez compense gerar um deck novo no Bracket {target}."
+        )
     if plan is not None:
         notes += _money_notes(plan, budget)
     doubtful = [" + ".join(c.cards) for c in after.combos if not c.certain]
@@ -297,7 +398,7 @@ def _format_answer(
     notes.append(_table_note(target))
     parts.append("\n".join(["Vale saber:", *(f"- {note}" for note in notes)]))
 
-    if plan is not None:
+    if plan is not None and not plan.blocked:
         cuts = [s.out.name for s in plan.swaps] + [c.name for c in plan.unfilled]
         entries: dict[str, int] = {}
         for swap in plan.swaps:
@@ -332,13 +433,17 @@ def change_bracket(
     after_report = report
     failed: list[str] = []
 
-    if descending or (start < target and target >= 3):
-        pool, failed = fetch_candidate_pool(deck.commander, deck.themes)
+    if start != target:
+        # As mais jogadas de cada tema são rápidas demais para o Bracket 1.
+        depth = SLOW_THEME_CARDS if target == 1 else THEME_CARDS
+        pool, failed = fetch_candidate_pool(deck.commander, deck.themes, theme_cards=depth)
         if not pool:
             return {
                 "ok": False,
                 "error": "O Scryfall não devolveu cartas. Tente de novo em alguns minutos.",
             }
+        if not descending and target >= 3:
+            _add_restricted(pool, game_changers)
         candidates = build_candidates(
             pool,
             commander=deck.commander,
@@ -361,14 +466,19 @@ def change_bracket(
                 "budget": budget,
                 "price_of": card_price,
                 "banned": banned,
+                "turn_of": lambda chosen: _win_turn(deck, [c.card for c in chosen], report),
             }
             # Fatos novos a cada rodada: planejar mexe no preço das cartas.
             facts = _facts(deck, deck.cards, game_changers, report)
             plan = (
-                plan_descent(facts, candidates, **shared)
+                plan_descent(
+                    facts, candidates, themes=deck.themes, locked=deck.repeated, **shared
+                )
                 if descending
                 else plan_climb(facts, candidates, locked=locked, **shared)
             )
+            if plan.blocked:
+                break
             cards = _cards_after(deck, plan)
             after_report = _classify(deck, cards) if report is not None else None
             after = _facts(deck, cards, game_changers, after_report)
@@ -392,7 +502,7 @@ def change_bracket(
             if not culprits:
                 break
             banned |= culprits
-        if plan is not None and not plan.swaps and not plan.unfilled:
+        if plan is not None and not (plan.swaps or plan.unfilled or plan.blocked):
             plan = None
 
     return {

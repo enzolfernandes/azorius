@@ -177,10 +177,11 @@ def lookup_card_rulings(card_names: list[str]) -> dict[str, Any]:
 
 
 def fetch_candidate_pool(
-    commander: dict[str, Any], themes: list[Theme]
+    commander: dict[str, Any], themes: list[Theme], *, theme_cards: int = 175
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Cartas legais na identidade: as mais jogadas, por função e por tema.
 
+    `theme_cards` maior alcança as menos jogadas de cada tema.
     Devolve também as buscas que falharam, para o jogador saber que a lista
     saiu de um conjunto menor.
     """
@@ -189,7 +190,7 @@ def fetch_candidate_pool(
     searches = [(legal, BASE_POOL_SIZE)]
     searches += [(f"{legal} {query}", 175) for query in _ROLE_SEARCHES]
     searches += [
-        (f"{legal} -t:land {theme.query}", 175) for theme in themes[:MAX_THEME_SEARCHES]
+        (f"{legal} -t:land {theme.query}", theme_cards) for theme in themes[:MAX_THEME_SEARCHES]
     ]
     pool: dict[str, dict[str, Any]] = {}
     failed: list[str] = []

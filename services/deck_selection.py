@@ -305,12 +305,12 @@ class DeckBuilder:
             if self.allowed(new, old):
                 yield new
 
-    def fit_budget(self, budget: float) -> bool:
-        """Troca as cartas de pior custo-benefício até a soma caber."""
+    def fit_budget(self, budget: float, keep: frozenset[str] = frozenset()) -> bool:
+        """Troca as cartas de pior custo-benefício até a soma caber; `keep` fica."""
         while (excess := self.total() - budget) > 1e-9:
             best: tuple[float, Candidate, Candidate | None] | None = None
             for old in self.chosen:
-                if old.cost <= 0:
+                if old.cost <= 0 or old.name in keep:
                     continue
                 options: list[Candidate | None] = [
                     new for new in self._swaps(old) if new.cost < old.cost

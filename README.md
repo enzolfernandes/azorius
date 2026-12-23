@@ -26,6 +26,7 @@ senha, e o convidado só no juiz de mesa.
   - `deck_themes.py` / `card_roles.py` / `deck_brackets.py` — temas do comandante, função da carta e limites de bracket.
   - `decklist_parse.py` / `deck_upgrade.py` — parse de listas e auditoria de upgrade.
   - `bracket_change.py` / `bracket_swaps.py` — sobem ou baixam o bracket de um deck pronto, com o motivo de cada troca.
+  - `deck_speed.py` — turno estimado em que a lista ameaça vencer.
   - `spellbook.py` — combos de duas cartas e cartas restritas, pela API do Commander Spellbook.
   - `archidekt.py` — importa deck público pelo link e exporta no formato do Archidekt.
   - `ligamagic_prices.py` — preços BRL (cache em disco) com degradação elegante.
@@ -123,11 +124,12 @@ O navegador só libera o microfone em endereço seguro: o link do Tailscale ou o
 
 ### Como o Mudar Bracket decide
 
-- **Bracket de hoje:** o menor que aceita a lista, pelos limites do anúncio da Wizards de 14/12/2026 (Game Changers, mana rápida, turnos extras, trava de terrenos e combos de duas cartas). O 1 e o 2 têm os mesmos limites, então a lista sozinha não os separa.
-- **Descer:** sai só o que o bracket não aceita, e entra uma carta da mesma função. No combo, sai a peça que desmonta mais combos; o comandante nunca sai.
-- **Subir:** até 10 trocas por vez, das cartas mais fracas de cada função por Game Changers (até o limite) e cartas mais jogadas ou sinérgicas. Peças de combo do deck ficam. Cartas que travam terrenos ou pedem um deck em volta (Thassa's Oracle, Underworld Breach) não são sugeridas.
+- **Bracket de hoje:** o maior entre dois pisos, o das cartas e o do ritmo. O das cartas segue o anúncio da Wizards de 14/12/2026 (Game Changers, mana rápida, turnos extras, trava de terrenos e combos de duas cartas). O do ritmo é o que separa o 1 do 2, que têm os mesmos limites de cartas.
+- **Ritmo:** 300 partidas simuladas sem adversário estimam em que turno o deck ameaça vencer. Do turno 10 em diante é Bracket 1; de 7,5 a 10, 2; de 6 a 7,5, 3; de 4,5 a 6, 4; antes disso, 5. O método e as faixas são os que o [CommanderBracket](https://commanderbracket.app) descreve publicamente; a simulação é nossa, calibrada com 60 decks prontos oficiais, e não consulta o site deles.
+- **Descer:** sai o que o bracket não aceita, e entra uma carta da mesma função. Se o deck ainda for rápido demais, as cartas que mais aceleram dão lugar a cartas mais lentas do tema, só até chegar ao bracket. No combo, sai a peça que desmonta mais combos; o comandante nunca sai.
+- **Subir:** primeiro entra o que faz a lista ser do bracket pedido (por exemplo, quatro Game Changers para o 4), pelo caminho que couber no limite de preço; o resto do dinheiro vai para cartas mais fortes. Se não couber, o app não troca nada e diz quanto custaria. Peças de combo do deck ficam. Cartas que travam terrenos ou pedem um deck em volta (Thassa's Oracle, Underworld Breach) não são sugeridas.
 - **Combos:** a lista vai ao [Commander Spellbook](https://commanderspellbook.com) antes e depois das trocas. Sem resposta dele, o app avisa que não conferiu.
-- **O que a lista não mostra:** intenção e ritmo de jogo. A resposta diz quantos turnos a mesa espera naquele bracket.
+- **Limites da estimativa:** ela ignora cor de mana e adversários, e a intenção do deck só a mesa conhece. A resposta avisa quando o ritmo fica perto da divisa.
 
 ### Como a geração rápida escolhe
 

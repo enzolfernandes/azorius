@@ -124,3 +124,19 @@ def test_saved_look_that_no_longer_exists_falls_back():
     assert skins.resolve("fundo", {}) == ("fundo", "escuro")
     assert "prefers-color-scheme" in skins.css("faixa", "auto")
     assert "prefers-color-scheme" not in skins.css("faixa", "escuro")
+
+
+def test_swap_rows_show_both_cards_and_fold_the_long_tail():
+    swap = {"out": "Sai <b>", "why_out": "Game Changer", "into": "Muralha", "why_in": ""}
+    images = {"muralha": "https://img/muralha.jpg"}
+    shown = blocks.swap_rows([swap] * (blocks.VISIBLE_SWAPS + 2), images, popover_ids("t"))
+    assert 'src="https://img/muralha.jpg"' in shown
+    assert "Sai <b>" not in shown and "az-noart" in shown  # sem imagem, o nome no lugar
+    assert "Mais 2 trocas" in shown
+    assert "<details" not in blocks.swap_rows([swap], images, popover_ids("t"))
+
+
+def test_card_grid_folds_after_twelve():
+    cards = [{"name": f"c{i}", "image_url": f"https://img/{i}.jpg"} for i in range(14)]
+    assert "Mais 2 cartas" in blocks.card_grid(cards, popover_ids("t"))
+    assert blocks.card_grid([], popover_ids("t")) == ""

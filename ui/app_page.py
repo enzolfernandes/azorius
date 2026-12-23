@@ -38,7 +38,7 @@ from services.conversations import (
     save_conversation,
     title_from_messages,
 )
-from services.bracket_change import change_bracket
+from services.bracket_change import SWAP_LINE, change_bracket
 from services.card_preview import format_brl_label, linkify_known_cards, popover_ids
 from services.deck_assembly import (
     AUTOPILOT_MARKER,
@@ -617,6 +617,7 @@ def _known_cards(text: str) -> list[dict]:
     cards = [dict(c) for c in st.session_state.card_history if (c.get("name") or "").strip()]
     known = {c["name"].lower() for c in cards}
     cards += [{"name": n} for n in extract_card_names(text) if n.lower() not in known]
+    prefetch_cards([c["name"] for c in cards if not c.get("image_url")])
     for card in cards:
         if not card.get("image_url"):
             card["image_url"] = cached_card_image_url(card["name"])
@@ -627,27 +628,64 @@ def _without_brackets(text: str) -> str:
     return CARD_MENTION_PATTERN.sub(r"\1", text)
 
 
+# Acima disto é um deck inteiro, que já aparece em imagens ao lado da conversa.
+MAX_PICTURED_CARDS = 30
+
+
 def _deck_reply_html(content: str, cards: list[dict], key: str) -> str:
-    """Resposta do Deckbuilder: texto, listas com preço e total."""
+    """Resposta do Deckbuilder: texto, imagens, listas com preço e total."""
     ids = popover_ids(key)
 
-    def prose(text: str) -> str:
+    def linked(text: str) -> str:
         return linkify_known_cards(_without_brackets(text), cards, {}, ids)
 
     parsed = parse_decklist_text(content)
     if not parsed.has_structured_list:
-        return prose(content) + speech.button(content)
+        cited = blocks.cards_in_text(_without_brackets(content), cards)
+        return blocks.card_strip(cited, ids) + linked(content) + speech.button(content)
+
     sections = [(block.title, _priced_deck_rows(block.cards)[0]) for block in parsed.blocks]
     entering = [r for title, rows in sections if not is_cut_section(title) for r in rows]
-    parts = [
-        prose(parsed.prose_before or ""),
-        # A lista fica de fora da leitura: seriam dezenas de nomes e preços.
-        speech.button(f"{parsed.prose_before or ''}\n{parsed.prose_after or ''}"),
-        blocks.deck_list(sections, ids, columns=1),
-        blocks.list_total(entering),
-        prose(parsed.prose_after or ""),
-    ]
-    return "".join(parts)
+    images = {
+        c["name"].lower(): c["image_url"]
+        for c in [*cards, *(r for _title, rows in sections for r in rows)]
+        if c.get("image_url")
+    }
+
+    def prose(text: str) -> tuple[str, bool]:
+        """Texto com as linhas de troca em imagens; diz também se havia trocas."""
+        parts, swapped = [], False
+        by_kind = itertools.groupby(text.split("\n"), key=lambda ln: bool(SWAP_LINE.match(ln)))
+        for is_swap, lines in by_kind:
+            if is_swap:
+                swapped = True
+                found = [SWAP_LINE.match(line).groupdict("") for line in lines]
+                parts.append(blocks.swap_rows(found, images, ids))
+            else:
+                parts.append(linked("\n".join(lines)))
+        return "".join(parts), swapped
+
+    before, swapped = prose(parsed.prose_before or "")
+    # As listas e as trocas ficam de fora da leitura: seriam dezenas de nomes.
+    spoken = "\n".join(
+        line
+        for line in f"{parsed.prose_before or ''}\n{parsed.prose_after or ''}".split("\n")
+        if not SWAP_LINE.match(line)
+    )
+    listed = blocks.deck_list(sections, ids, columns=1)
+    if swapped:
+        listed = blocks.folded_list(listed)
+    elif len(entering) <= MAX_PICTURED_CARDS:
+        listed = blocks.card_grid(entering, ids) + listed
+    return "".join(
+        [
+            before,
+            speech.button(spoken),
+            listed,
+            blocks.list_total(entering),
+            linked(parsed.prose_after or ""),
+        ]
+    )
 
 
 def _anchor(prefix: str, index: int) -> str:

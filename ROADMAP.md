@@ -13,6 +13,8 @@ Backlog e status. Itens `[x]` já estão no código.
 - [x] **Archidekt** — importar deck público pelo link e exportar para o *Import cards* (`archidekt.py`).
 - [x] **Mudar Bracket** — sobe ou baixa o bracket de um deck pronto, com o motivo de cada troca (`bracket_change.py`).
 - [x] **Combos de duas cartas** — detectados pelo Commander Spellbook no Mudar Bracket.
+- [x] **Ritmo do deck** — turno estimado, que separa o Bracket 1 do 2 (`deck_speed.py`).
+- [ ] **Ritmo na geração rápida** — hoje um deck pedido no Bracket 1 sai no ritmo do 2.
 - [ ] **Combos na geração rápida** — usar a mesma conferência nos brackets 1 a 3.
 
 ## Juiz
