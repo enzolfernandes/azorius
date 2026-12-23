@@ -37,6 +37,8 @@ _throttle_lock = threading.Lock()
 _next_request_at = 0.0
 # Cartas já vistas neste processo: nome em minúsculas -> (instante, payload).
 _card_cache: dict[str, tuple[float, dict]] = {}
+# Notas oficiais já buscadas: rulings_uri -> (instante, notas).
+_rulings_cache: dict[str, tuple[float, list[str]]] = {}
 
 # Tokens irrelevantes ao cruzar nome resolvido × pergunta do jogador.
 _CONTENT_STOPWORDS = frozenset(
@@ -314,18 +316,43 @@ def _search_multilingual(name: str) -> dict | None:
     return None
 
 
-def _fetch_rulings(rulings_uri: str) -> list[str]:
-    """Busca os rulings oficiais da carta; falha silenciosa vira lista vazia."""
-    response = _get(rulings_uri)
-    if response is None:
+def _fetch_rulings(card: dict) -> list[str] | None:
+    """Notas oficiais da carta ("Notes and Rules Information" do Gatherer), com a data.
+
+    Lista vazia quando a carta não tem notas; None quando a busca falhou, para
+    quem chama poder avisar.
+    """
+    uri = card.get("rulings_uri")
+    if not uri:
         return []
+    hit = _rulings_cache.get(uri)
+    if hit is not None and time.time() - hit[0] <= CARD_CACHE_TTL:
+        return hit[1]
+    response = _get(uri)
+    if response is None or response.status_code != 200:
+        return None
     try:
-        response.raise_for_status()
-        data = response.json()
-        return [item["comment"] for item in data.get("data", []) if item.get("comment")]
-    except (requests.RequestException, ValueError, KeyError):
-        # Rulings são complementares: a ausência deles não deve derrubar a consulta.
-        return []
+        items = response.json().get("data") or []
+    except ValueError:
+        return None
+    # O Scryfall mistura notas próprias; só as da Wizards são oficiais.
+    notes = [
+        f"({item.get('published_at') or 'sem data'}) {item['comment']}"
+        for item in items
+        if item.get("comment") and item.get("source", "wotc") == "wotc"
+    ]
+    if len(_rulings_cache) > CARD_CACHE_MAX:
+        _rulings_cache.clear()
+    _rulings_cache[uri] = (time.time(), notes)
+    return notes
+
+
+def fetch_card_rulings(card_name: str) -> dict | None:
+    """Nome oficial e notas de uma carta; None se a carta não for encontrada."""
+    card = _lookup_card_raw(card_name)
+    if card is None:
+        return None
+    return {"name": card.get("name", card_name), "rulings": _fetch_rulings(card)}
 
 
 def _fold(text: str) -> str:
@@ -483,6 +510,7 @@ def fetch_card_data(card_name: str, question: str | None = None) -> dict | None:
     Retorna None quando a carta não é encontrada.
     Estrutura do retorno:
         {name, mana_cost, type_line, oracle_text, image_url, rulings}
+    `rulings` é None quando a busca das notas oficiais falhou.
     """
     card = _lookup_card_raw(card_name)
     if card is None:
@@ -490,14 +518,13 @@ def fetch_card_data(card_name: str, question: str | None = None) -> dict | None:
     if question:
         card = _reconcile_with_question(card, card_name, question)
 
-    rulings_uri = card.get("rulings_uri")
     return {
         "name": card.get("name", card_name),
         "mana_cost": card.get("mana_cost", ""),
         "type_line": card.get("type_line", ""),
         "oracle_text": _extract_oracle_text(card),
         "image_url": _extract_image_url(card),
-        "rulings": _fetch_rulings(rulings_uri) if rulings_uri else [],
+        "rulings": _fetch_rulings(card),
     }
 
 

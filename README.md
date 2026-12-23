@@ -184,8 +184,14 @@ O sistema identifica as cartas via LLM (aceita apelidos e nomes em português, t
 nome oficial em inglês). Se quiser forçar um nome exato, use [[colchetes duplos]] — eles têm
 prioridade e pulam a etapa de identificação.
 
-As cartas citadas aparecem junto da resposta, que abre com o veredito, e a resposta do juiz cita os números
-das regras oficiais usadas.
+As cartas citadas aparecem junto da resposta, que abre com o veredito. A explicação, fechada no início,
+destrincha a pergunta em texto corrido e cita as regras oficiais usadas.
+
+As notas oficiais de cada carta ("Notes and Rules Information") entram na resposta do juiz e na conversa
+dos Decks. A **Geração rápida** escolhe por sinergia e popularidade, sem IA, e não lê essas notas.
+
+O tom das respostas, igual no Juiz, na sala e nos Decks, está em `RESPONSE_STYLE`, no
+`services/llm_engine.py`.
 
 Perguntas sobre coleções, lançamentos e metagame ("qual a melhor carta do Secret Lair de Duna?") usam a
 lista de cartas do Scryfall e pesquisa na web, com as fontes no fim da explicação. São até 3 buscas por
