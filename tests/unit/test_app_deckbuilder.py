@@ -11,7 +11,7 @@ from streamlit.testing.v1 import AppTest
 from services.deck_assembly import total_cards
 from tests.unit.test_deck_selection import ELVES, make_pool
 
-APP = str(Path(__file__).resolve().parents[2] / "app.py")
+APP = str(Path(__file__).resolve().parents[2] / "ui" / "app_page.py")
 
 
 class FakeProvider:

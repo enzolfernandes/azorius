@@ -1,15 +1,19 @@
-"""Link público da sala pelo Tailscale Funnel.
+"""Link público do app pelo Tailscale Funnel.
 
 O Funnel roda preso a este processo (sem `--bg`): quando ele termina, mesmo de
 forma brusca, o Tailscale desfaz o link. Outros serviços já publicados no PC,
 em outras portas, não são tocados.
+
+Uso: python -m services.funnel PORTA (aberto por `services/public_link.py`)
 """
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -19,7 +23,11 @@ _WINDOWS_PATH = Path(r"C:\Program Files\Tailscale\tailscale.exe")
 PUBLIC_PORTS = (8443, 10000)
 _URL = re.compile(r"https://\S+")
 
+# O link pode cair se o PC dormir ou o Tailscale reiniciar; ele volta sozinho.
+RETRY_SECONDS = 20
+
 NOT_INSTALLED = "Não encontrei o Tailscale neste computador."
+DROPPED = "O link público caiu. Tentando de novo."
 
 
 def _program() -> str | None:
@@ -78,7 +86,7 @@ class Funnel:
             if self._stopped:
                 return
             if opened:
-                self._report("link_error", "O link público caiu. Feche e abra a sala de novo.")
+                self._report("link_error", DROPPED)
                 return
         detail = " ".join(line for line in output if line)[:300]
         self._report("link_error", f"O Tailscale não criou o link. {detail}".strip())
@@ -92,3 +100,28 @@ class Funnel:
                     self._process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     self._process.kill()
+
+
+def _report(event: str, value: str) -> None:
+    print(json.dumps({"event": event, "value": value}), flush=True)
+
+
+def main() -> None:
+    funnel = Funnel(int(sys.argv[1]), _report)
+    app_left = threading.Event()
+
+    def wait_for_app() -> None:
+        sys.stdin.read()
+        app_left.set()
+        funnel.stop()
+
+    threading.Thread(target=wait_for_app, daemon=True).start()
+    while not app_left.is_set():
+        funnel.run()
+        if not _program():
+            return
+        app_left.wait(RETRY_SECONDS)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,7 +1,7 @@
-"""Página da sala: entrada do convidado e o chat comum.
+"""Chat da sala do juiz de mesa, para o convidado e para o dono.
 
-Roda no processo de `ui/table_server.py`, que não tem deckbuilder, Ajustes
-nem conversas salvas. Do que o dono configurou, a sala só lê o visual.
+O convidado chega aqui já com o código conferido por `ui/gate.py`. Do que o
+dono configurou, a tela dele só lê o visual.
 """
 
 from __future__ import annotations
@@ -11,42 +11,27 @@ import secrets
 
 import streamlit as st
 
-from services import access
 from services.card_preview import linkify_known_cards, popover_ids
 from services.config import load_appearance
 from services.mana_symbols import MANA_SYMBOL_CSS
 from services.table_judge import CARD_MENTION
 from services.table_room import (
     ANSWERING,
-    CODE_LENGTH,
     FAILED,
-    MAX_NAME_CHARS,
     MAX_QUESTION_CHARS,
     WAITING,
     Exchange,
     Room,
     RoomError,
 )
-from ui import blocks, skins
+from ui import blocks, skins, visitors
 from ui.rules import official_rules
 
 REFRESH_SECONDS = 2
 
-# Definida por `ui/table_server.py` antes de a página abrir.
-ROOM: Room | None = None
-
-
-def visitor_is_host() -> bool:
-    return access.is_local_visit(st.context.ip_address, st.context.headers)
-
-
-def _token() -> str:
-    """Identidade desta aba na sala; fica só no servidor."""
-    return st.session_state.setdefault("table_token", secrets.token_hex(16))
-
 
 def _look() -> tuple[str, str]:
-    """Visual escolhido pelo dono nos Ajustes do app; a sala só o lê."""
+    """Visual escolhido pelo dono nos Ajustes."""
     return skins.resolve(*load_appearance())
 
 
@@ -61,73 +46,58 @@ def _render_top(note: str) -> None:
         horizontal_alignment="distribute",
     ):
         st.html('<div class="az-brand">Azorius</div>')
-        st.html(f'<div class="az-room">{note}</div>')
+        st.html(f'<div class="az-room">{note} · <a href="/sair" target="_self">Sair</a></div>')
 
 
-def render() -> None:
-    room = ROOM
-    inside = room is not None and room.is_open and (visitor_is_host() or room.touch(_token()))
-    _render_top(f"Sala <b>{room.code}</b>" if inside else "Juiz de mesa")
+def _render_end(text: str) -> None:
+    _render_top("Juiz de mesa")
+    st.info(text)
+    st.html('<a href="/sair" target="_self">Voltar à entrada</a>')
+
+
+def render_as_guest() -> None:
+    """Página inteira do convidado."""
+    room = visitors.ROOM
     if room is None or not room.is_open:
-        st.info("A sala fechou.")
+        _render_end("A sala fechou.")
         return
-    is_host = visitor_is_host()
-    if is_host:
-        room.join_as_host(_token())
-    elif not room.touch(_token()):
-        _render_entry(room)
-        return
-    _render_chat(room, is_host=is_host)
+    _render_top(f"Sala <b>{room.code}</b>")
+    _render_chat(room, visitors.guest_token(), is_host=False)
 
 
-def _render_entry(room: Room) -> None:
-    st.header("Entre na mesa")
-    with st.form("table_entry"):
-        code = st.text_input(
-            "Código da sala",
-            value=st.query_params.get("sala", "")[:CODE_LENGTH].upper(),
-            max_chars=CODE_LENGTH,
-            placeholder="4 letras",
-        )
-        name = st.text_input(
-            "Seu nome",
-            value=st.query_params.get("nome", "")[:MAX_NAME_CHARS],
-            max_chars=MAX_NAME_CHARS,
-        )
-        submitted = st.form_submit_button("Entrar", type="primary", width="stretch")
-    if not submitted:
-        return
-    address = access.visitor_address(st.context.ip_address, st.context.headers)
-    try:
-        room.enter(code, name, token=_token(), address=address)
-    except RoomError as exc:
-        st.error(str(exc))
-        return
-    # Se o celular perder a conexão, o formulário volta preenchido.
-    st.query_params.update(sala=room.code, nome=name.strip())
-    st.rerun()
+def render_as_host(room: Room) -> None:
+    """Chat dentro do app do dono."""
+    token = st.session_state.setdefault("table_token", secrets.token_hex(16))
+    room.join_as_host(token)
+    _render_chat(room, token, is_host=True)
+
+
+def render_signed_out() -> None:
+    """A senha mudou, o acesso venceu ou outra sala abriu com esta aba ainda aberta."""
+    _render_end("Seu acesso terminou. Entre de novo para continuar.")
 
 
 # Chat comum -----------------------------------------------------------------
 
 
-def _render_chat(room: Room, *, is_host: bool) -> None:
+def _render_chat(room: Room, token: str, *, is_host: bool) -> None:
     with st.container(key="az-entrada"):
         question = st.chat_input(
             "Pergunte ao juiz", max_chars=MAX_QUESTION_CHARS, key="table_question"
         )
     if question:
         try:
-            room.ask(_token(), question)
+            room.ask(token, question)
         except RoomError as exc:
             st.toast(str(exc), icon="⚠️")
-    _live_chat(room, is_host)
+    _live_chat(room, token, is_host)
 
 
 @st.fragment(run_every=REFRESH_SECONDS)
-def _live_chat(room: Room, is_host: bool) -> None:
-    changed_look = _look() != st.session_state.get("table_look")
-    if not room.is_open or not room.touch(_token()) or changed_look:
+def _live_chat(room: Room, token: str, is_host: bool) -> None:
+    changed_look = not is_host and _look() != st.session_state.get("table_look")
+    signed_out = is_host and visitors.current_role() != visitors.OWNER
+    if not room.is_open or not room.touch(token) or changed_look or signed_out:
         st.rerun()
     st.caption(
         f"Na sala: {_plain(', '.join(room.people()))} · "
@@ -147,7 +117,7 @@ def _live_chat(room: Room, is_host: bool) -> None:
             )
         )
         return
-    me = room.name_of(_token())
+    me = room.name_of(token)
     for index, exchange in enumerate(exchanges):
         _render_exchange(index, exchange, me=me, is_host=is_host)
     _follow_last_question(len(exchanges) - 1, mine=exchanges[-1].author == me)

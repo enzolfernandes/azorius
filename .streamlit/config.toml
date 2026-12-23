@@ -2,6 +2,13 @@
 # Streamlit usa antes de o estilo carregar.
 [client]
 toolbarMode = "minimal"
+# Convidados também usam estas telas; o detalhe do erro sai só no terminal.
+showErrorDetails = "none"
+
+# De fora, só pelo link do Tailscale: nem a rede local alcança a porta.
+[server]
+address = "127.0.0.1"
+maxUploadSize = 1
 
 [theme.light]
 primaryColor = "#0B5FD0"

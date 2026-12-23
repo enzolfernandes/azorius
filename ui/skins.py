@@ -239,6 +239,7 @@ button[kind=tertiary]{color:var(--link)!important}
 ROOM_CSS = """
 .st-key-az-sala{position:fixed;top:0;left:0;right:0;z-index:999980;width:auto!important;flex-wrap:nowrap!important;padding:12px max(16px,calc(50vw - 394px))!important;background:var(--bar)}
 .az-room{color:var(--on-bar);font-size:16px;line-height:1.2;text-align:right}.az-room b{color:inherit;letter-spacing:.08em}
+.stApp .az-room a{color:inherit;padding:10px 0}
 @media(max-width:640px){.st-key-az-entrada{bottom:0!important}.block-container{padding-top:54px!important;padding-bottom:130px!important}}
 """
 
@@ -262,8 +263,8 @@ def _palette(values: tuple[str, ...]) -> str:
     return "".join(f"--{name}:{value};" for name, value in zip(_TOKENS, values, strict=True))
 
 
-def css(skin_id: str, mode: str) -> str:
-    """Folha de estilo completa de um visual, no modo claro, escuro ou do aparelho."""
+def colors_css(skin_id: str, mode: str) -> str:
+    """Cores e fontes de um visual, no modo claro, escuro ou do aparelho."""
     skin = SKINS[skin_id]
     first = skin.dark if mode == DARK else skin.light
     root = f"{_palette(first)}color-scheme:{'dark' if mode == DARK else 'light'};"
@@ -276,7 +277,12 @@ def css(skin_id: str, mode: str) -> str:
         rules.append(
             f"@media(prefers-color-scheme:dark){{:root{{{_palette(skin.dark)}color-scheme:dark}}}}"
         )
-    return "\n".join([*rules, _BASE_CSS, skin.css])
+    return "\n".join(rules)
+
+
+def css(skin_id: str, mode: str) -> str:
+    """Folha de estilo completa de um visual para as telas do app."""
+    return "\n".join([colors_css(skin_id, mode), _BASE_CSS, SKINS[skin_id].css])
 
 
 def resolve(skin_id: str | None, modes: dict | None) -> tuple[str, str]:

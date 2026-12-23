@@ -11,7 +11,7 @@ from streamlit.testing.v1 import AppTest
 
 from services.providers import ProviderError
 
-APP = str(Path(__file__).resolve().parents[2] / "app.py")
+APP = str(Path(__file__).resolve().parents[2] / "ui" / "app_page.py")
 QUESTION = "Bloqueei com a Wall of Omens. Tomo dano?"
 
 
