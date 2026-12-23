@@ -21,6 +21,7 @@ decks de Commander. Ele tem dois modos:
   - `deck_selection.py` — nota das cartas, curva do bracket e troca para caber no orçamento.
   - `deck_themes.py` / `card_roles.py` / `deck_brackets.py` — temas do comandante, função da carta e limites de bracket.
   - `decklist_parse.py` / `deck_upgrade.py` — parse de listas e auditoria de upgrade.
+  - `archidekt.py` — importa deck público pelo link e exporta no formato do Archidekt.
   - `ligamagic_prices.py` — preços BRL (cache em disco) com degradação elegante.
   - `prices.py` — escolhe entre preço real e estimativa; dólar do dia com cache e reserva.
   - `mana_symbols.py` — `{C}`, `{W/U}`, `{T}` etc. → ícones SVG do Scryfall na UI.
@@ -74,7 +75,8 @@ decks de Commander. Ele tem dois modos:
 
 1. Selecione **Modo Deckbuilder** — escolha o fluxo: **Criar do zero**, **Melhorar lista** ou **Geração rápida**.
 2. **Criar do zero**: briefing → pacotes pelo template (sinergia → ramp → draw → remoções → wipes → lands).
-3. **Melhorar lista**: cole a lista (Moxfield, Arena ou `Nx Nome`), audite gaps e peça upgrades. O que vier em `# Cortes` sai do deck.
+3. **Melhorar lista**: importe um deck público pelo link do Archidekt ou cole a lista (Archidekt, Moxfield, Arena ou `Nx Nome`), audite gaps e peça upgrades. O que vier em `# Cortes` sai do deck.
+   Para levar o deck ao Archidekt, abra **Copiar para o Archidekt** na barra lateral e cole em *Import cards*.
 4. **Geração rápida**: comandante, bracket e orçamento → lista escolhida em Python.
 
 ### Como a geração rápida escolhe
