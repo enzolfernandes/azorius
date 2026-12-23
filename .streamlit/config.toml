@@ -9,6 +9,8 @@ showErrorDetails = "none"
 [server]
 address = "127.0.0.1"
 maxUploadSize = 1
+# Recarregar código com o app aberto separaria as telas do portão; atualizar pede reabrir.
+fileWatcherType = "none"
 
 [theme.light]
 primaryColor = "#0B5FD0"
