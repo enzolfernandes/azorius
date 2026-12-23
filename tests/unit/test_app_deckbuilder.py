@@ -93,3 +93,39 @@ def test_pasted_list_replaces_deck_and_cuts_apply(app):
     assert deck == {"Island": 14, "Counterspell": 1, "Opt": 1}
     answer = app.session_state["deckbuilder_messages"][-1]["content"]
     assert "16 cartas reconhecidas" in answer and "Abaixo do recomendado" in answer
+
+
+def test_archidekt_link_fills_the_upgrade_form(app, monkeypatch):
+    from services.archidekt import ArchidektError, ImportedDeck
+
+    deck = ImportedDeck(
+        name="Elfos",
+        owner="fulano",
+        url="https://archidekt.com/decks/123",
+        commander="Tymna the Weaver",
+        text="# Comandante\n1x Tymna the Weaver\n\n# Land\n7x Forest\n",
+        total=8,
+        notes=["1 carta(s) personalizada(s) ficaram de fora."],
+    )
+    monkeypatch.setattr("services.archidekt.fetch_archidekt_deck", lambda link: deck)
+    monkeypatch.setattr("services.deck_upgrade.fetch_commander", lambda name: dict(ELVES))
+    open_flow(app, "Melhorar lista")
+    click(app, "Importar")
+    assert app.text_area[0].value == deck.text
+    assert app.session_state["upgrade_commander"] == "Tymna the Weaver"
+    assert "8 cartas" in app.success[0].value and deck.url in app.success[0].value
+    assert "personalizada" in app.warning[0].value
+
+    def refuse(link):
+        raise ArchidektError("Deck não encontrado ou privado.")
+
+    monkeypatch.setattr("services.archidekt.fetch_archidekt_deck", refuse)
+    click(app, "Importar")
+    assert "privado" in app.error[0].value
+    assert app.text_area[0].value == deck.text  # a falha não apaga a lista
+
+    click(app, "Auditar e pedir upgrades")
+    sections = {c["name"]: (c["section"], c["qty"]) for c in app.session_state["assembled_deck"]}
+    assert sections["Tymna the Weaver"] == ("Comandante", 1)
+    assert sections["Forest"] == ("Land", 7)
+    assert any("# Commander\n1x Tymna the Weaver" in block.value for block in app.code)

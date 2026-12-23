@@ -94,6 +94,15 @@ def normalize_decklist(text: str) -> dict[str, Any]:
     }
 
 
+def _fetch_commanders(names: str) -> dict[str, Any] | None:
+    """Um comandante, ou parceiros "A + B" com as identidades somadas."""
+    found = [fetch_commander(name) for name in names.split(" + ")]
+    if not all(found):
+        return None
+    colors = {color for c in found for color in c.get("color_identity") or []}
+    return {"name": " + ".join(c["name"] for c in found), "color_identity": sorted(colors)}
+
+
 def build_upgrade_brief(
     pasted_text: str,
     *,
@@ -103,9 +112,7 @@ def build_upgrade_brief(
 ) -> tuple[str, dict[str, Any]]:
     """Monta contexto estruturado para o LLM no modo melhoria."""
     analysis = normalize_decklist(pasted_text)
-    commander = None
-    if commander_name:
-        commander = fetch_commander(commander_name)
+    commander = _fetch_commanders(commander_name) if commander_name else None
 
     lines = ["## AUDITORIA DE DECK (Python — fatos, não inventar)"]
     if commander:
