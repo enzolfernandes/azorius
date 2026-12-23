@@ -1,13 +1,15 @@
 # Azorius — Juiz e Deckbuilder de Magic: The Gathering
 
 Desenvolvo este protótipo em Python para consultar regras e cartas de Magic: The Gathering e montar
-decks de Commander. Ele tem dois modos:
+decks de Commander. Ele tem três modos:
 
 - **Modo Juiz** — RAG (Retrieval-Augmented Generation) sobre as Comprehensive Rules:
   cartas via Scryfall, resposta por LLM (Gemini, OpenAI ou Claude) com contexto recuperado.
 - **Modo Deckbuilder** — chat agentic em micro-passos, geração rápida (motor Python) ou
   melhoria de lista colada. Orçamento em **R$**: preço da LigaMagic ou, se ela não
   informar, estimativa pelo dólar do dia (PTAX do Banco Central), sempre identificada como tal.
+- **Juiz de mesa** — chat único para a mesa toda, aberto no celular por um link público do
+  Tailscale e um código de 4 letras.
 
 ## Arquitetura
 
@@ -28,6 +30,12 @@ decks de Commander. Ele tem dois modos:
   - `vector_db.py` — índice das regras no ChromaDB: busca por sub-regra e devolve a regra inteira.
   - `judge_eval.py` — medição do juiz com perguntas de resposta conhecida.
   - `llm_engine.py` — prompt do juiz, chat agentic do Deckbuilder e streaming.
+  - `table_room.py` — sala do juiz de mesa: código, nomes, fila de perguntas e limites.
+  - `table_judge.py` — resposta do juiz para a sala, com as mesmas etapas do Modo Juiz.
+  - `table_host.py` / `funnel.py` — abrem e fecham o processo da sala e o link do Tailscale.
+  - `access.py` — separa o dono da sala de quem chega pelo link.
+- `ui/` — telas do juiz de mesa: painel do dono (`table_panel.py`), processo da sala
+  (`table_server.py`) e chat (`table_room.py`).
 - `scripts/setup_rules.py` — download automático do arquivo oficial de Regras Abrangentes (.txt).
 - `scripts/evaluate_judge.py` — roda essa medição (perguntas em `evals/judge_questions.json`).
 - `data/` — regras baixadas e banco vetorial persistente (gerados localmente).
@@ -94,7 +102,32 @@ Em 23/12/2026 a LigaMagic barrava o app com verificação antirrobô, na nuvem e
 Numa amostra de 20 cartas colhida em 23/12/2026 (`evals/ligamagic_sample.csv`, menor preço da edição mostrada pela LigaMagic) a estimativa
 errou 21% por carta na mediana e somou 10% a mais no total. Cartas isoladas podem errar bem mais.
 
-## Compartilhar com pessoas próximas
+## Juiz de mesa
+
+No computador onde o app roda:
+
+1. Escolha **Juiz de mesa**, diga seu nome e clique em **Abrir sala e link público**.
+2. Mande o link e o código aos convidados. Eles não instalam nada: digitam o código e um nome.
+3. Clique em **Abrir o chat** para entrar também. No fim, **Encerrar sala** tira o link do ar.
+
+O que protege a sua chave e as suas conversas:
+
+- **Processo separado:** o link alcança só a página da sala, em outra porta. O app principal
+  (Configurações, Deckbuilder, conversas salvas) não está nesse endereço.
+- **Link só durante o jogo:** ele cai quando a sala é encerrada, expira ou o app fecha.
+- **Código:** 10 erros em 10 minutos bloqueiam o endereço; 100 erros no total trancam a entrada.
+- **Gasto:** uma resposta por vez, limite de perguntas por sala e 100 por dia somando todas.
+
+O chat não é gravado: fechou a sala, a conversa some.
+
+**Requisitos no Tailscale (uma vez):** ele instalado e conectado neste computador, com HTTPS e
+[Funnel](https://tailscale.com/docs/features/tailscale-funnel) liberados na conta. Se faltar a
+liberação do Funnel, a tela mostra o endereço para liberar. A sala usa a porta 8443 (ou 10000) e
+não mexe no que já estiver publicado em outras portas.
+
+## Compartilhar o app inteiro
+
+Para uma mesa de jogo, use o **Juiz de mesa**, acima. Os caminhos abaixo abrem o app todo.
 
 Cada visitante usa a **própria** chave em Configurações. Se houver chave no `.env` do host,
 qualquer visitante consegue usá-la, então deixe o `.env` sem chave ao compartilhar. As conversas

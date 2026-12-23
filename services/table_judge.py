@@ -1,0 +1,53 @@
+"""Resposta do juiz para a sala de mesa: as mesmas etapas do Modo Juiz, sem tela."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from typing import Any
+
+from .llm_engine import extract_card_names_llm, generate_judge_ruling, rewrite_rules_query
+from .providers import AIProvider
+from .scryfall_api import fetch_card_data
+from .table_room import Answer, Reply
+from .vector_db import JUDGE_RULES, query_rules
+
+CARD_MENTION = re.compile(r"\[\[([^\[\]]+)\]\]")
+
+
+def make_answer(provider: AIProvider, collection: Any) -> Answer:
+    """Prende o provedor (e a chave) do dono da sala à função que responde."""
+
+    def answer(
+        author: str, question: str, history: list[dict], show: Callable[[str], None]
+    ) -> Reply:
+        warnings: list[str] = []
+        names = [n.strip() for n in CARD_MENTION.findall(question) if n.strip()]
+        if not names:
+            names = extract_card_names_llm(provider, question, history, warnings=warnings)
+
+        cards: dict[str, dict] = {}
+        missing: list[str] = []
+        for name in names:
+            card = fetch_card_data(name, question=question)
+            if card:
+                cards.setdefault(card["name"], card)
+            else:
+                missing.append(name)
+        found = list(cards.values())
+
+        query = rewrite_rules_query(provider, question, history, found, warnings=warnings)
+        rules = query_rules(collection, provider.embed, query, n_results=JUDGE_RULES)
+        text = ""
+        for chunk in generate_judge_ruling(
+            provider, found, rules, f"{author} pergunta: {question}", history, missing
+        ):
+            text += chunk
+            show(text)
+        return Reply(
+            text,
+            cards=[{"name": c["name"], "image_url": c.get("image_url")} for c in found],
+            warnings=warnings,
+        )
+
+    return answer
