@@ -1,0 +1,215 @@
+"""Blocos de HTML da tela: veredito, mensagens, deck e curva.
+
+Módulo puro: recebe dados prontos e devolve HTML já escapado. As classes `az-*`
+ganham aparência em `ui/skins.py`.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+from collections.abc import Iterator
+
+from services.card_preview import (
+    card_html,
+    format_brl_label,
+    linkify_inline,
+    linkify_known_cards,
+)
+from services.mana_symbols import replace_mana_symbols_escaped
+
+# O prompt do juiz manda abrir toda resposta com esta palavra, para conferência.
+_OPENING = re.compile(r"^\s*Planinauta\s*,\s*", re.IGNORECASE)
+_SHORT_ANSWER = re.compile(r"^(sim|não|depende)\s*[,.:;!]\s*", re.IGNORECASE)
+_SENTENCE = re.compile(r"^(.+?[.!?])(?=\s|$)")
+MAX_VERDICT_CHARS = 240
+STRIP_CARDS = 4
+LONG_MESSAGE_LINES = 12
+
+
+def _capitalize(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def split_verdict(answer: str) -> tuple[str, str, str]:
+    """Separa a resposta em (Sim/Não/Depende, frase principal, resto).
+
+    Sem uma primeira frase curta em prosa, devolve só o resto.
+    """
+    text = _OPENING.sub("", answer or "").strip()
+    first, _, others = text.partition("\n")
+    plain = first.replace("**", "").strip()
+    word = ""
+    short = _SHORT_ANSWER.match(plain)
+    if short:
+        word = _capitalize(short.group(1).lower())
+        plain = plain[short.end():].strip()
+        if not plain:
+            following, _, remaining = others.strip().partition("\n")
+            if following and not following.lstrip().startswith(("#", "-", "*", "|", "1.")):
+                plain, others = following.replace("**", "").strip(), remaining
+    sentence = _SENTENCE.match(plain)
+    is_prose = not plain.startswith(("#", "- ", "* ", "|", "```"))
+    if plain and is_prose and sentence and len(sentence.group(1)) <= MAX_VERDICT_CHARS:
+        rest = f"{_capitalize(plain[sentence.end():].strip())}\n{others}".strip()
+        return word, _capitalize(sentence.group(1)), rest
+    if word:
+        return word, "", f"{_capitalize(plain)}\n{others}".strip()
+    return "", "", _capitalize(text)
+
+
+def without_opening(answer: str) -> str:
+    """Resposta sem a palavra de conferência, para mostrar enquanto é escrita."""
+    return _capitalize(_OPENING.sub("", answer or ""))
+
+
+def cards_in_text(text: str, cards: list[dict]) -> list[dict]:
+    """Cartas conhecidas citadas no texto, na ordem em que aparecem."""
+    lowered = text.lower()
+    found = [(lowered.find((c.get("name") or "\0").lower()), i, c) for i, c in enumerate(cards)]
+    return [card for position, _, card in sorted(found, key=lambda f: f[:2]) if position >= 0]
+
+
+def question(text: str) -> str:
+    return f'<div class="az-question">{replace_mana_symbols_escaped(text)}</div>'
+
+
+def judge_answer(
+    answer: str, cards: list[dict], rules: dict[str, str], ids: Iterator[str]
+) -> str:
+    """Resposta do juiz: veredito em destaque, cartas citadas e explicação."""
+    word, sentence, rest = split_verdict(answer)
+    strip = "".join(
+        card_html(
+            c["name"],
+            c["image_url"],
+            ids,
+            face=f'<img src="{html.escape(c["image_url"], quote=True)}" '
+            f'alt="{html.escape(c["name"], quote=True)}">',
+        )
+        for c in [c for c in cards if c.get("image_url")][:STRIP_CARDS]
+    )
+    strip = f'<div class="az-strip">{strip}</div>' if strip else ""
+    top = ""
+    if word or sentence:
+        big = f"<b>{word}.</b>" if word else ""
+        phrase = f"<p>{linkify_inline(sentence, [], {}, ids)}</p>" if sentence else ""
+        top = f'<div class="az-verdict"><div class="az-verdict-top">{big}{phrase}</div>{strip}</div>'
+        strip = ""
+    return top + strip + linkify_known_cards(rest, cards, rules, ids)
+
+
+def reply(body: str) -> str:
+    """Balão de resposta com HTML já pronto."""
+    return f'<div class="az-msg">{body}</div>'
+
+
+def message(text: str, *, mine: bool = False, author: str = "") -> str:
+    """Balão de conversa com texto puro."""
+    name = f"<small>{html.escape(author)}</small>" if author else ""
+    first, _, rest = text.strip().partition("\n")
+    body = replace_mana_symbols_escaped(text.strip())
+    if rest.count("\n") >= LONG_MESSAGE_LINES:
+        # Uma lista colada inteira empurraria a resposta para longe.
+        body = f"<details><summary>{html.escape(first)}</summary>{html.escape(rest.strip())}</details>"
+    return f'<div class="az-msg{" mine" if mine else ""}">{name}{body}</div>'
+
+
+def _price(row: dict) -> str:
+    return format_brl_label(row.get("line_brl"))
+
+
+def estimate_note(rows: list[dict]) -> str:
+    estimated = sum(1 for r in rows if r.get("estimated"))
+    if not estimated:
+        return ""
+    return f"{estimated} preço(s) são estimativas, porque a LigaMagic não informou o valor real."
+
+
+def list_total(rows: list[dict]) -> str:
+    """Total de uma lista, com o que ficou de fora ou é estimado."""
+    total = sum(r["line_brl"] or 0 for r in rows)
+    missing = sum(r["line_brl"] is None for r in rows)
+    notes = [f"{missing} carta(s) sem preço, fora do total."] if missing else []
+    notes += [estimate_note(rows)] if estimate_note(rows) else []
+    small = f"<small>{' '.join(notes)}</small>" if notes else ""
+    return f'<p class="az-total">Total desta lista: {format_brl_label(total)}{small}</p>'
+
+
+def _section_title(title: str, rows: list[dict]) -> str:
+    count = sum(int(r["qty"]) for r in rows)
+    total = sum(r["line_brl"] or 0 for r in rows)
+    return f"<h4>{html.escape(title)} <span>{count} · {format_brl_label(total)}</span></h4>"
+
+
+def deck_list(sections: list[tuple[str, list[dict]]], ids: Iterator[str], *, columns: int = 2) -> str:
+    """Deck em texto: quantidade, nome (abre a carta) e preço."""
+    parts = []
+    for title, rows in sections:
+        lines = "".join(
+            f'<div class="az-row"><b>{int(r["qty"])}</b>'
+            f'{card_html(r["name"], r.get("image_url"), ids)}<em>{_price(r)}</em></div>'
+            for r in rows
+        )
+        long = ' class="long"' if len(rows) > 14 else ""
+        parts.append(f"<section{long}>{_section_title(title, rows)}{lines}</section>")
+    return f'<div class="az-list" style="--wide-cols:{columns}">{"".join(parts)}</div>'
+
+
+def deck_piles(sections: list[tuple[str, list[dict]]], ids: Iterator[str], *, columns: int = 4) -> str:
+    """Deck em pilhas de imagens; o preço aparece na carta ampliada."""
+    parts = []
+    for title, rows in sections:
+        cards = []
+        for r in rows:
+            image = r.get("image_url")
+            name = html.escape(r["name"], quote=True)
+            face = (
+                f'<img src="{html.escape(image, quote=True)}" alt="{name}" loading="lazy">'
+                if image
+                else f"<span>{name}</span>"
+            )
+            card = card_html(r["name"], image, ids, face=face, note=f"{r['name']}, {_price(r)}")
+            if int(r["qty"]) > 1:
+                badge = f'<span class="az-qty">{int(r["qty"])}x</span>'
+                card = card.removesuffix("</span>") + badge + "</span>"
+            cards.append(card)
+        parts.append(f"<section>{_section_title(title, rows)}{''.join(cards)}</section>")
+    return f'<div class="az-piles" style="--wide-cols:{columns}">{"".join(parts)}</div>'
+
+
+def deck_header(commander: dict | None, *, cards: int, total: float, missing: int, ids: Iterator[str]) -> str:
+    title = html.escape(commander["name"]) if commander else "Seu deck"
+    art = ""
+    if commander and commander.get("image_url"):
+        url = html.escape(commander["image_url"], quote=True)
+        art = card_html(
+            commander["name"], commander["image_url"], ids, face=f'<img src="{url}" alt="{title}">'
+        )
+    unpriced = f"<p>{missing} sem preço</p>" if missing else ""
+    return (
+        f'<div class="az-head">{art}<div><h1>{title}</h1><p>{cards} de 100 cartas</p>'
+        f"<p>{format_brl_label(total)} no total</p>{unpriced}</div></div>"
+    )
+
+
+def mana_curve(rows: list[dict]) -> str:
+    """Quantas cartas há em cada custo de mana, sem os terrenos."""
+    counts = [0] * 8
+    for r in rows:
+        if "land" in (r.get("type_line") or "").split("//")[0].lower() or r.get("cmc") is None:
+            continue
+        counts[min(int(r["cmc"]), 7)] += int(r["qty"])
+    if not any(counts):
+        return ""
+    top, first = max(counts), 0 if counts[0] else 1
+    bars = "".join(
+        f'<div>{n}<i style="height:{round(44 * n / top)}px"></i>'
+        f"<span>{'7+' if cost == 7 else cost}</span></div>"
+        for cost, n in enumerate(counts[first:], first)
+    )
+    return f'<div class="az-curve" role="img" aria-label="Curva de mana">{bars}</div>'
+
+
+def empty(title: str, text: str) -> str:
+    return f'<div class="az-empty"><b>{html.escape(title)}</b>{html.escape(text)}</div>'

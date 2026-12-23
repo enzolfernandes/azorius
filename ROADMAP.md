@@ -21,12 +21,13 @@ Backlog e status. Itens `[x]` já estão no código.
 
 ## UX / interface
 
-- [x] **Histórico de conversas** — JSON em `data/conversations/`; nova / retomar / apagar na sidebar (Juiz e Deckbuilder separados).
-- [x] **Repetir / próxima** — botão que reenvia a última mensagem do usuário.
-- [x] **Configurações em dialog** — botão na sidebar abre `st.dialog` (provedor + chave); radio de modo só Juiz | Deckbuilder.
-- [x] **Preview estilo LigaMagic** — nomes marcados nas listas/`[[menções]]`; imagem flutuante no hover dentro do chat (`st.html` + Scryfall cacheado).
+- [x] **Histórico de conversas** — JSON em `data/conversations/`; nova / retomar / apagar em **Conversas** (Juiz e Decks separados).
+- [x] **Reenviar última mensagem** — botão que repete a última mensagem do usuário.
+- [x] **Três visuais da guilda Azorius** — Faixa azul, Fundo azul e Moldura de decreto, cada um claro, escuro ou igual ao aparelho; valem também na sala.
+- [x] **Celular** — menu sempre visível, resposta começa no veredito, deck e conversa alternados.
+- [x] **Cartas e regras ao toque** — arte ampliada e texto oficial da regra citada, sem JavaScript.
 
 ## Notas
 
-- Manter isolamento: UI em `app.py`, lógica em `services/`.
+- Manter isolamento: telas em `app.py` e `ui/`, lógica em `services/`.
 - Juiz (RAG) e Deckbuilder permanecem desacoplados; refinamentos de UX não devem alterar o pipeline de regras.

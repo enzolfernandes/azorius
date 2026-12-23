@@ -19,7 +19,7 @@ HOST = TableHost()
 
 
 def render(settings: Settings, prepare_rules: Callable[[], Any]) -> None:
-    st.title("⚖️ Juiz de mesa")
+    st.header("Juiz de mesa")
     state = HOST.state
     if state.status in (STARTING, OPEN):
         _live_status()

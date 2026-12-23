@@ -16,6 +16,7 @@ APP = str(Path(__file__).resolve().parents[2] / "app.py")
 
 class FakeProvider:
     name = "openai"
+    embed = None
     chat_answer = "# Cortes\n1x Shock\n\n# Entradas\n1x Opt"
 
     def quick_chat(self, system, user):
@@ -39,6 +40,7 @@ def app(isolated_data_dir, monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "openai")
     monkeypatch.setenv("OPENAI_API_KEY", "x")
     monkeypatch.setattr("services.providers.get_provider", lambda settings: FakeProvider())
+    monkeypatch.setattr("services.vector_db.initialize_db", lambda **kwargs: None)
     for module in ("deck_engine", "deck_upgrade", "ligamagic_prices"):
         monkeypatch.setattr(f"services.{module}.fetch_ligamagic_brl", lambda name: None)
     for module in ("deck_engine", "deck_upgrade", "scryfall_api"):
@@ -52,7 +54,7 @@ def app(isolated_data_dir, monkeypatch):
         lambda query, max_cards=175: [] if query == "is:gamechanger" else pool,
     )
     app = AppTest.from_file(APP, default_timeout=120).run()
-    click(app, "Aplicar")
+    assert not app.exception
     app.session_state["app_mode"] = "Modo Deckbuilder"
     return app
 
@@ -64,7 +66,7 @@ def click(app, label):
 
 def open_flow(app, flow):
     app.run()
-    next(r for r in app.radio if flow in r.options).set_value(flow).run()
+    next(c for c in app.segmented_control if flow in c.options).set_value(flow).run()
     assert not app.exception
 
 
@@ -81,6 +83,8 @@ def test_quick_generation_keeps_official_list_and_notes(app):
     assert "Elfos crescem" in answer and "Carta Inventada" not in answer
     assert "sem limite" in answer and "estimativas" in answer
     assert total_cards(app.session_state["assembled_deck"]) == 100
+    # No celular aparece uma coluna por vez: depois de gerar, a do deck.
+    assert app.session_state["deck_pane"] == "Deck"
     generate(app)
     assert total_cards(app.session_state["assembled_deck"]) == 100
 
@@ -88,7 +92,7 @@ def test_quick_generation_keeps_official_list_and_notes(app):
 def test_pasted_list_replaces_deck_and_cuts_apply(app):
     open_flow(app, "Melhorar lista")
     app.text_area[0].set_value("14 Island\n1 Shock (M21) 159\n1 Counterspell")
-    click(app, "Auditar e pedir upgrades")
+    click(app, "Sugerir trocas")
     deck = {c["name"]: c["qty"] for c in app.session_state["assembled_deck"]}
     assert deck == {"Island": 14, "Counterspell": 1, "Opt": 1}
     answer = app.session_state["deckbuilder_messages"][-1]["content"]
@@ -124,7 +128,7 @@ def test_archidekt_link_fills_the_upgrade_form(app, monkeypatch):
     assert "privado" in app.error[0].value
     assert app.text_area[0].value == deck.text  # a falha não apaga a lista
 
-    click(app, "Auditar e pedir upgrades")
+    click(app, "Sugerir trocas")
     sections = {c["name"]: (c["section"], c["qty"]) for c in app.session_state["assembled_deck"]}
     assert sections["Tymna the Weaver"] == ("Comandante", 1)
     assert sections["Forest"] == ("Land", 7)

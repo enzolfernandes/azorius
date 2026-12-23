@@ -4,7 +4,7 @@ Carrega o .env (fallback para uso solo) e expõe um objeto imutável de
 configuração. A UI pode montar Settings a partir de valores da sessão sem
 ler o ambiente diretamente — nenhum outro módulo deve chamar os.getenv.
 
-O provedor escolhido na UI fica em data/ui_settings.json (local, não
+O provedor e o visual escolhidos na UI ficam em data/ui_settings.json (local, não
 versionado). A chave digitada vive só na sessão do navegador: o arquivo é
 comum a todos os visitantes. Para não redigitar a chave, use o .env.
 """
@@ -107,11 +107,12 @@ def _read_ui_settings_file() -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _write_ui_settings(provider: str) -> None:
+def _write_ui_settings(**changes) -> None:
+    """Atualiza só o que mudou; chaves gravadas por versões antigas saem aqui."""
+    data = {**_read_ui_settings_file(), **changes}
+    allowed = {k: data[k] for k in ("llm_provider", "skin", "skin_modes") if k in data}
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    UI_SETTINGS_FILE.write_text(
-        json.dumps({"llm_provider": provider}, indent=2) + "\n", encoding="utf-8"
-    )
+    UI_SETTINGS_FILE.write_text(json.dumps(allowed, indent=2) + "\n", encoding="utf-8")
 
 
 def load_ui_defaults() -> tuple[str, str]:
@@ -125,19 +126,30 @@ def load_ui_defaults() -> tuple[str, str]:
     if provider not in VALID_PROVIDERS:
         provider = env_defaults()[0]
     if "api_keys" in data or "api_key" in data:
-        _write_ui_settings(provider)
+        _write_ui_settings(llm_provider=provider)
     return provider, api_key_from_env(provider)
 
 
 def save_ui_settings(provider: str) -> Path:
-    """Persiste só o provedor ativo. Chave de API nunca vai para o disco."""
+    """Persiste o provedor ativo. Chave de API nunca vai para o disco."""
     normalized = provider.strip().lower()
     if normalized not in VALID_PROVIDERS:
         raise ConfigError(
             f"Provedor inválido: '{provider}'. Use um de: {', '.join(VALID_PROVIDERS)}."
         )
-    _write_ui_settings(normalized)
+    _write_ui_settings(llm_provider=normalized)
     return UI_SETTINGS_FILE
+
+
+def load_appearance() -> tuple[str | None, dict]:
+    """Visual salvo e o modo (claro, escuro, aparelho) de cada um."""
+    data = _read_ui_settings_file()
+    skin, modes = data.get("skin"), data.get("skin_modes")
+    return skin if isinstance(skin, str) else None, modes if isinstance(modes, dict) else {}
+
+
+def save_appearance(skin: str, modes: dict) -> None:
+    _write_ui_settings(skin=skin, skin_modes=modes)
 
 
 def load_settings() -> Settings:
@@ -149,5 +161,5 @@ def load_settings() -> Settings:
         key_var = _key_var_for(provider)
         raise ConfigError(
             f"Chave de API ausente para provedor={provider} "
-            f"(informe em Configurações ou defina {key_var} no .env)."
+            f"(informe em Ajustes ou defina {key_var} no .env)."
         ) from exc

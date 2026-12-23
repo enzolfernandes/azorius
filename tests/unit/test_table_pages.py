@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from services.config import save_appearance, save_ui_settings
 from services.table_host import CLOSED, OPEN, TableState
 from services.table_room import DONE, DailyLimit, Reply, Room
-from ui import table_panel, table_room
+from ui import skins, table_panel, table_room
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -58,7 +59,21 @@ def test_two_guests_share_one_chat(room):
         time.sleep(0.01)
     seen = content(beto.run())
     assert "Ana" in seen and "&lt;b&gt;bloquear" in seen
-    assert "&lt;img" in seen and "![x]" not in seen
+    assert "&lt;img" in seen and 'src="https://mau' not in seen and "<img src=x" not in seen
+
+
+def test_room_wears_the_look_chosen_in_the_app(room, isolated_data_dir):
+    save_ui_settings("openai")
+    save_appearance("fundo", {"fundo": "claro"})
+    app = page()
+    assert skins.css("fundo", "claro") in content(app)
+    # O convidado não tem onde trocar o visual nem ver o provedor.
+    assert not app.radio and not app.segmented_control and "openai" not in content(app)
+
+    join(app, room.code, "Ana")
+    save_appearance("decreto", {"decreto": "escuro"})
+    app.run()
+    assert skins.css("decreto", "escuro") in content(app)
 
 
 def test_wrong_code_shows_nothing(room):
@@ -127,8 +142,7 @@ def test_host_opens_and_closes_from_the_app(isolated_data_dir, monkeypatch):
     monkeypatch.setattr("services.vector_db.initialize_db", lambda **kwargs: None)
 
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
-    next(b for b in app.button if b.label == "Aplicar").click().run()
-    next(r for r in app.radio if "Juiz de mesa" in r.options).set_value("Juiz de mesa").run()
+    app.segmented_control(key="app_mode").set_value("Juiz de mesa").run()
     assert not app.exception
     app.text_input[0].set_value("Enzo")
     next(b for b in app.button if b.label.startswith("Abrir sala")).click().run()

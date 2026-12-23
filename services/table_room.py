@@ -209,6 +209,11 @@ class Room:
             person.seen_at = self._clock()
             return True
 
+    def name_of(self, token: str) -> str:
+        with self._lock:
+            person = self._people.get(token)
+            return person.name if person else ""
+
     def people(self) -> list[str]:
         """Nomes de quem está com a sala aberta agora, sem repetir."""
         with self._lock:
