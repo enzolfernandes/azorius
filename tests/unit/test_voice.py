@@ -19,8 +19,7 @@ from ui.speech import button, spoken
     [
         ("## Por quê\n- Pague {2}{W/U} e {T}.", "Por quê\nPague 2, branco ou azul, e virar."),
         ("1. **Declare** o bloqueio. Depois `passe`! 🔥", "1, Declare o bloqueio.\nDepois passe!"),
-        ("Vale pela 601.2a.\n\n📜 Regras: 702.2b, 704.5g", "Vale pela 601.2a."),
-        ("Regras mudam 2x por ano.", "Regras mudam 2x por ano."),
+        ("Vale pela regra 601.2a, e só.", "Vale pela regra 601.2a, e só."),
         ("[[Fire // Ice]] custa {R}", "Fire, Ice custa vermelho"),
         ("---\n🔥", ""),
     ],

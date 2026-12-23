@@ -18,8 +18,6 @@ _SYMBOL_WORDS = {
 }
 _MARKS = re.compile(r"\*\*|__|`|\[\[|\]\]")
 _LINE_START = re.compile(r"^\s*(?:#{1,6}\s+|[-*•]\s+|>\s+)")
-# Linha final só com números de regra, como "📜 Regras: 702.2b, 704.5g".
-_RULES_LINE = re.compile(r"^\W*regras?\W+\d{3}\.[\d.,\sa-z]*$", re.IGNORECASE)
 _SENTENCE_END = re.compile(r"(?<=[.!?;:])\s+(?=\S)")
 
 
@@ -34,8 +32,6 @@ def spoken(text: str) -> str:
     for line in (text or "").splitlines():
         line = _MARKS.sub("", _LINE_START.sub("", line))
         line = re.sub(r"^\s*(\d+)\.\s+", r"\1, ", line)
-        if _RULES_LINE.match(line):
-            continue
         line = MANA_SYMBOL_RE.sub(_symbol, line)
         line = re.sub(r"\s*(?://|\||→)\s*", ", ", line)
         # Emojis e afins seriam lidos pelo nome.
