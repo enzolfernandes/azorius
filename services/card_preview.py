@@ -10,10 +10,12 @@ from __future__ import annotations
 import html
 import re
 from collections.abc import Iterable, Iterator
+from urllib.parse import urlsplit
 
 from services.mana_symbols import MANA_SYMBOL_RE, mana_symbol_img_html
 
 RULE_NUMBER = r"\d{3}\.\d{1,3}[a-z]?"
+WEB_LINK = re.compile(r"\[([^\[\]]+)\]\((https?://[^\s()<>\[\]\"]+)\)")
 
 
 def popover_ids(prefix: str) -> Iterator[str]:
@@ -136,10 +138,27 @@ def _linkify_plain(
     return "".join(parts)
 
 
+def _link_html(label: str, url: str) -> str:
+    """Link com o site sempre à vista: o rótulo pode ter vindo de uma página qualquer."""
+    site = (urlsplit(url).hostname or "").removeprefix("www.")
+    return (
+        f'<a href="{html.escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">'
+        f"{html.escape(label)}</a> ({html.escape(site)})"
+    )
+
+
 def _linkify_inline(
     text: str, lookup: dict[str, dict], rules: dict[str, str], ids: Iterator[str]
 ) -> str:
-    """Negrito markdown primeiro; depois cartas, regras e mana."""
+    """Links e negrito markdown primeiro; depois cartas, regras e mana."""
+    link = WEB_LINK.search(text or "")
+    if link:
+        before, after = text[: link.start()], text[link.end() :]
+        return (
+            _linkify_inline(before, lookup, rules, ids)
+            + _link_html(link.group(1), link.group(2))
+            + _linkify_inline(after, lookup, rules, ids)
+        )
     out: list[str] = []
     for chunk in re.split(r"(\*\*.+?\*\*)", text or ""):
         if chunk.startswith("**") and chunk.endswith("**") and len(chunk) > 4:

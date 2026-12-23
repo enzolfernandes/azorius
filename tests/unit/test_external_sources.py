@@ -127,3 +127,32 @@ def test_ligamagic_price_is_cached(ligamagic):
 def test_loose_price_on_the_page_is_not_taken_as_the_card_price(ligamagic):
     ligamagic(reply(text="<p>Frete a partir de R$ 9,90</p>"))
     assert ligamagic_prices.fetch_ligamagic_brl("Opt") is None
+
+
+def test_set_cards_follow_pages_and_keep_the_printed_name(scryfall, monkeypatch):
+    monkeypatch.setattr(scryfall_api, "_sets_cache", {})
+    knife = {"name": "Blackblade Reforged", "flavor_name": "Crysknife", "reprint": True,
+             "released_at": "2026-11-30", "edhrec_rank": 367, "oracle_text": "Equip"}
+    paul = {"name": "Paul Atreides, Ducal Heir", "reprint": False, "mana_cost": "{1}{W}"}
+    scryfall.replies = [
+        reply(payload={"data": [paul], "has_more": True, "next_page": "p2", "total_cards": 3026}),
+        reply(payload={"data": [knife], "has_more": False, "total_cards": 3026}),
+    ]
+    cards, total = scryfall_api.fetch_set_cards("sld")
+    assert total == 3026 and [c["is_new"] for c in cards] == [True, False]
+    assert cards[1]["printed_as"] == "Crysknife" and cards[1]["rank"] == 367
+    params = scryfall.calls[0][1]["params"]
+    assert (params["order"], params["unique"]) == ("released", "prints")
+    assert not scryfall_api._card_cache  # o preço da impressão especial não vaza
+    assert scryfall_api.fetch_set_cards("sld")[1] == 3026 and len(scryfall.calls) == 2
+
+
+def test_set_list_skips_tokens_and_digital_sets(scryfall, monkeypatch):
+    monkeypatch.setattr(scryfall_api, "_sets_cache", {})
+    scryfall.replies = [reply(500), reply(payload={"data": [
+        {"code": "fra", "name": "Reality Fracture", "set_type": "expansion", "released_at": "2026-10-02"},
+        {"code": "tfra", "name": "Reality Fracture Tokens", "set_type": "token"},
+        {"code": "yfra", "name": "Alchemy", "set_type": "alchemy", "digital": True},
+    ]})]
+    assert scryfall_api.list_sets() == []  # a falha não fica guardada
+    assert [s["code"] for s in scryfall_api.list_sets()] == ["fra"]
