@@ -57,7 +57,7 @@ from services.deck_engine import build_autopilot_deck
 from services.deck_upgrade import build_upgrade_brief
 from services.decklist_parse import is_cut_section, normalize_pasted_text, parse_decklist_text
 from services.ligamagic_prices import clear_last_warning, fetch_ligamagic_brl, get_last_warning
-from services.prices import describe_rate, resolve_brl_price
+from services.prices import resolve_brl_price
 from services.mana_symbols import (
     MANA_SYMBOL_CSS,
     has_mana_symbols,
@@ -486,7 +486,7 @@ def _estimated_caption(rows: list[dict]) -> None:
     estimated = sum(1 for row in rows if row["estimated"])
     if estimated:
         st.caption(
-            f"{estimated} preço(s) estimado(s) pelo {describe_rate()}: a LigaMagic não informou."
+            f"{estimated} preço(s) são estimativas, porque a LigaMagic não informou o valor real."
         )
 
 

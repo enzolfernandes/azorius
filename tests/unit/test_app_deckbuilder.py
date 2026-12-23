@@ -79,7 +79,7 @@ def test_quick_generation_keeps_official_list_and_notes(app):
     generate(app)
     answer = app.session_state["deckbuilder_messages"][-1]["content"]
     assert "Elfos crescem" in answer and "Carta Inventada" not in answer
-    assert "sem limite" in answer and "estimados" in answer
+    assert "sem limite" in answer and "estimativas" in answer
     assert total_cards(app.session_state["assembled_deck"]) == 100
     generate(app)
     assert total_cards(app.session_state["assembled_deck"]) == 100

@@ -231,7 +231,7 @@ def test_engine_exports_100_cards_and_says_what_it_does_not_know(fake_services):
     entries = extract_entries_from_text(result["export"])
     assert sum(qty for _section, qty, _name in entries) == 100
     notes = " ".join(result["notes"])
-    assert "tribo Elf" in notes and "estimados" in notes and "Game Changers" in notes
+    assert "tribo Elf" in notes and "estimativas" in notes and "Game Changers" in notes
 
 
 def test_engine_looks_for_another_printing_when_price_is_missing(fake_services):

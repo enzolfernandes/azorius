@@ -21,7 +21,7 @@ from .deck_selection import (
 )
 from .deck_themes import Theme, commander_themes
 from .ligamagic_prices import fetch_ligamagic_brl
-from .prices import describe_rate, estimate_brl_from_usd, resolve_brl_price
+from .prices import estimate_brl_from_usd, resolve_brl_price
 from .scryfall_api import (
     cheapest_usd,
     fetch_card_details,
@@ -236,8 +236,8 @@ def _notes(
     estimated = sum(1 for c in selection.chosen if c.source == "estimated")
     if estimated:
         notes.append(
-            f"{estimated} preços são estimados pelo {describe_rate()}, "
-            "porque a LigaMagic não os informou."
+            f"{estimated} preços são estimativas, "
+            "porque a LigaMagic não informou o valor real."
         )
     unpriced = [c.name for c in selection.chosen if c.price is None]
     if unpriced:

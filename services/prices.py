@@ -2,8 +2,12 @@
 
 A cotação é a PTAX de venda do Banco Central (série 1 do SGS), que muda uma vez
 por dia útil. Sem resposta do Banco Central vale a última cotação guardada e, na
-falta dela, a reserva fixa. A estimativa só converte o preço do Scryfall: não
-corrige a diferença entre o mercado brasileiro e o americano.
+falta dela, a reserva fixa.
+
+A estimativa não leva fator de mercado. Na amostra de 23/12/2026
+(evals/ligamagic_sample.csv, 20 cartas) a razão mediana entre o menor preço da
+edição mostrada pela LigaMagic e a estimativa foi 0,87, com intervalo de 95% de
+0,76 a 1,03: inclui 1, então um fator fixo não se sustenta. O erro mediano por carta foi de 21%.
 """
 
 from __future__ import annotations
@@ -29,11 +33,10 @@ REQUEST_TIMEOUT = 10
 class DollarRate:
     value: float
     day: date
-    fallback: bool = False
 
 
 # PTAX de venda de 22/12/2026; só vale se nunca houve resposta do Banco Central.
-FALLBACK_RATE = DollarRate(5.6635, date(2026, 12, 22), fallback=True)
+FALLBACK_RATE = DollarRate(5.6635, date(2026, 12, 22))
 
 _lock = threading.Lock()
 _current: DollarRate | None = None
@@ -103,14 +106,6 @@ def dollar_rate() -> DollarRate:
             _current = cached[0] if cached else (_current or FALLBACK_RATE)
             _refresh_at = now + RETRY_AFTER_FAILURE_SECONDS
         return _current
-
-
-def describe_rate() -> str:
-    """Ex.: "dólar a R$ 5,66 (Banco Central, 22/12/2026)"."""
-    rate = dollar_rate()
-    value = f"{rate.value:.2f}".replace(".", ",")
-    origin = "valor de reserva" if rate.fallback else "Banco Central"
-    return f"dólar a R$ {value} ({origin}, {rate.day:%d/%m/%Y})"
 
 
 def estimate_brl_from_usd(usd: float | None) -> float | None:
