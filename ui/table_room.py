@@ -28,6 +28,7 @@ from ui import blocks, skins, visitors, voice
 from ui.rules import official_rules
 
 REFRESH_SECONDS = 2
+JUDGE_NAME = "Juiz"
 
 
 def _look() -> tuple[str, str]:
@@ -121,6 +122,11 @@ def _live_chat(room: Room, token: str, is_host: bool) -> None:
             )
         )
         return
+    # O lugar existe mesmo vazio, para a primeira carta não deslocar a conversa.
+    history_spot = st.empty()
+    consulted = blocks.consulted_cards([e.cards for e in exchanges])
+    if consulted:
+        history_spot.html(blocks.card_history(consulted, popover_ids("mesa-consultadas")))
     me = room.name_of(token)
     for index, exchange in enumerate(exchanges):
         _render_exchange(index, exchange, me=me, is_host=is_host)
@@ -140,7 +146,8 @@ def _follow_last_question(index: int, *, mine: bool) -> None:
         "<script>setTimeout(()=>{"
         f"const q=document.getElementById({json.dumps(_anchor(index))});"
         "const m=q?.closest('[data-testid=stMain]');"
-        "const near=m&&m.scrollHeight-m.scrollTop-m.clientHeight<m.clientHeight;"
+        # Sem "<" no script: o Streamlit descarta inteiro o que parece ter outra tag dentro.
+        "const near=m&&m.clientHeight>m.scrollHeight-m.scrollTop-m.clientHeight;"
         f"if({json.dumps(mine or first)}||near)q?.scrollIntoView({{block:'start'}})}},60)</script>",
         unsafe_allow_javascript=True,
     )
@@ -168,12 +175,17 @@ def _render_exchange(index: int, exchange: Exchange, *, me: str, is_host: bool) 
     elif not answer:
         st.caption("O juiz está consultando as regras...")
     elif exchange.status == ANSWERING:
-        st.html(blocks.judge_draft(answer, popover_ids(f"mesa{index}")))
+        draft = blocks.judge_draft(answer, popover_ids(f"mesa{index}"), author=JUDGE_NAME)
+        # Só com a palavra de abertura ainda não há o que mostrar.
+        if draft:
+            st.html(draft)
         st.caption("Escrevendo...")
     else:
         rules, _ = official_rules()
         st.html(
-            blocks.judge_answer(answer, exchange.cards, rules, popover_ids(f"mesa{index}"))
+            blocks.judge_answer(
+                answer, exchange.cards, rules, popover_ids(f"mesa{index}"), author=JUDGE_NAME
+            )
         )
     if exchange.warnings and exchange.status != FAILED:
         st.caption("O juiz teve dificuldade para achar cartas ou regras; confira a resposta.")

@@ -73,8 +73,52 @@ def cards_in_text(text: str, cards: list[dict]) -> list[dict]:
     return [card for position, _, card in sorted(found, key=lambda f: f[:2]) if position >= 0]
 
 
-def question(text: str) -> str:
-    return f'<div class="az-question">{replace_mana_symbols_escaped(text)}</div>'
+def cards_of_answer(
+    asked: str, answer: str, cards: list[dict], names: list[str] | None
+) -> list[dict]:
+    """Cartas da pergunta. A resposta pode citar outras, só de comparação; elas ficam no texto.
+
+    `names` são as cartas identificadas na pergunta; conversas antigas não as guardaram.
+    Pergunta sem carta ("qual carta faz isso?") mostra as da resposta.
+    """
+    by_name = {(c.get("name") or "").lower(): c for c in cards}
+    of_question = [by_name[n.lower()] for n in names or [] if n.lower() in by_name]
+    return of_question or cards_in_text(asked, cards) or cards_in_text(answer, cards)
+
+
+def consulted_cards(groups: list[list[dict]]) -> list[dict]:
+    """Cartas de todas as respostas, sem repetir, da mais recente para a mais antiga."""
+    unique: dict[str, dict] = {}
+    for card in (card for group in reversed(groups) for card in group):
+        unique.setdefault(card["name"].lower(), card)
+    return list(unique.values())
+
+
+def card_history(cards: list[dict], ids: Iterator[str], *, beside: bool = True) -> str:
+    """Cartas consultadas: coluna à esquerda ou, sem espaço para ela, gaveta que um botão abre.
+
+    `beside=False` deixa só a gaveta, para telas que já ocupam a esquerda.
+    """
+    if not cards:
+        return ""
+    target = next(ids)
+    rows = "".join(
+        card_html(c["name"], c.get("image_url"), ids, face=_history_face(c)) for c in cards
+    )
+    return (
+        f'<div class="az-history{" beside" if beside else ""}">'
+        f'<button type="button" popovertarget="{target}">Cartas ({len(cards)})</button>'
+        f'<div class="az-drawer" id="{target}" popover="auto"><h4>Cartas consultadas</h4>{rows}'
+        f'<button type="button" class="az-close" popovertarget="{target}" '
+        'popovertargetaction="hide">Fechar</button></div></div>'
+    )
+
+
+def _history_face(card: dict) -> str:
+    name = html.escape(card["name"])
+    if not card.get("image_url"):
+        return f"<span>{name}</span>"
+    return f'<img src="{html.escape(card["image_url"], quote=True)}" alt="" loading="lazy"><span>{name}</span>'
 
 
 def _verdict(word: str, sentence: str, strip: str, ids: Iterator[str]) -> str:
@@ -142,32 +186,44 @@ def swap_rows(swaps: list[dict[str, str]], images: dict[str, str], ids: Iterator
     return f'<div class="az-swaps">{shown}{more}</div>'
 
 
+def _author(name: str) -> str:
+    return f"<small>{html.escape(name)}</small>" if name else ""
+
+
+def _judge_bubble(body: str, author: str) -> str:
+    return f'<div class="az-msg az-judge">{_author(author)}{body}</div>' if body else ""
+
+
 def judge_answer(
-    answer: str, cards: list[dict], rules: dict[str, str], ids: Iterator[str]
+    answer: str,
+    cards: list[dict],
+    rules: dict[str, str],
+    ids: Iterator[str],
+    *,
+    author: str = "",
 ) -> str:
-    """Resposta do juiz: veredito e cartas à vista; a explicação abre no toque."""
+    """Balão do juiz: veredito e cartas à vista; a explicação abre no toque."""
     word, sentence, rest = split_verdict(answer)
     strip = card_strip(cards, ids)
     if not (word or sentence):
-        return strip + linkify_known_cards(rest, cards, rules, ids) + speech.button(rest)
+        body = linkify_known_cards(rest, cards, rules, ids)
+        return _judge_bubble(strip + body + speech.button(rest), author)
     verdict = f"{word}. {sentence}" if word else sentence
     top = _verdict(word, sentence, strip, ids) + speech.button(verdict, rest)
-    if not rest:
-        return top
-    body = linkify_known_cards(rest, cards, rules, ids)
-    return f'{top}<details class="az-more"><summary>Explicação</summary>{body}</details>'
+    more = _folded("Explicação", linkify_known_cards(rest, cards, rules, ids)) if rest else ""
+    return _judge_bubble(top + more, author)
 
 
 def folded_list(body: str) -> str:
     return _folded("Listas e preços", body)
 
 
-def judge_draft(answer: str, ids: Iterator[str]) -> str:
+def judge_draft(answer: str, ids: Iterator[str], *, author: str = "") -> str:
     """Resposta ainda sendo escrita; pronta a frase principal, mostra só ela."""
     word, sentence, rest = split_verdict(answer)
     if sentence and rest:
-        return _verdict(word, sentence, "", ids)
-    return linkify_known_cards(without_opening(answer), [], {}, ids)
+        return _judge_bubble(_verdict(word, sentence, "", ids), author)
+    return _judge_bubble(linkify_known_cards(without_opening(answer), [], {}, ids), author)
 
 
 def reply(body: str) -> str:
@@ -177,13 +233,12 @@ def reply(body: str) -> str:
 
 def message(text: str, *, mine: bool = False, author: str = "") -> str:
     """Balão de conversa com texto puro."""
-    name = f"<small>{html.escape(author)}</small>" if author else ""
     first, _, rest = text.strip().partition("\n")
     body = replace_mana_symbols_escaped(text.strip())
     if rest.count("\n") >= LONG_MESSAGE_LINES:
         # Uma lista colada inteira empurraria a resposta para longe.
         body = f"<details><summary>{html.escape(first)}</summary>{html.escape(rest.strip())}</details>"
-    return f'<div class="az-msg{" mine" if mine else ""}">{name}{body}</div>'
+    return f'<div class="az-msg{" mine" if mine else ""}">{_author(author)}{body}</div>'
 
 
 def _price(row: dict) -> str:

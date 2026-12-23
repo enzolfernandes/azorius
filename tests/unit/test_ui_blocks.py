@@ -67,6 +67,17 @@ def test_long_explanation_starts_closed():
         assert "<details" not in blocks.judge_answer(text, [], {}, popover_ids("t"))
 
 
+def test_cards_shown_are_the_ones_asked_about():
+    ring, lotus = {"name": "Sol Ring"}, {"name": "Black Lotus"}
+    known, compared = [lotus, ring], "Diferente do Sol Ring, a Black Lotus é sacrificada."
+    show = blocks.cards_of_answer
+    assert show("E se eu copiar ela?", compared, known, ["Black Lotus"]) == [lotus]
+    # Conversa antiga, sem as cartas guardadas; e pergunta que não cita carta.
+    assert show("Como funciona a black lotus?", compared, known, None) == [lotus]
+    assert show("Qual artefato dá mais mana?", compared, known, []) == [ring, lotus]
+    assert blocks.consulted_cards([[ring], [lotus, ring]]) == [lotus, ring]
+
+
 def test_draft_shows_only_the_verdict_once_it_is_ready():
     draft = [blocks.judge_draft(t, popover_ids("t")) for t in ("Planinauta, não. Segue", "Planinauta, não. Segue assim. Ele não")]
     assert "az-verdict" not in draft[0] and "Segue" in draft[0]
@@ -79,8 +90,8 @@ def test_text_from_outside_is_escaped():
     row = {"qty": 1, "name": evil, "image_url": None, "line_brl": 1.0}
     html = "".join(
         [
-            blocks.question(evil),
             blocks.message(evil, author=evil),
+            blocks.card_history([{**WALL, "name": evil}, {"name": evil}], ids),
             blocks.judge_answer(f"{evil}. {evil}", [{**WALL, "name": evil}], {}, ids),
             blocks.deck_list([(evil, [row])], ids),
             blocks.deck_piles([(evil, [row])], ids),
