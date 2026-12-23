@@ -102,23 +102,15 @@ def card_history(cards: list[dict], ids: Iterator[str], *, beside: bool = True) 
     if not cards:
         return ""
     target = next(ids)
-    rows = "".join(
-        card_html(c["name"], c.get("image_url"), ids, face=_history_face(c)) for c in cards
-    )
+    pictures = "".join(_picture(c["name"], c.get("image_url"), ids) for c in cards)
     return (
         f'<div class="az-history{" beside" if beside else ""}">'
         f'<button type="button" popovertarget="{target}">Cartas ({len(cards)})</button>'
-        f'<div class="az-drawer" id="{target}" popover="auto"><h4>Cartas consultadas</h4>{rows}'
+        f'<div class="az-drawer" id="{target}" popover="auto" '
+        f'role="group" aria-label="Cartas consultadas">{pictures}'
         f'<button type="button" class="az-close" popovertarget="{target}" '
         'popovertargetaction="hide">Fechar</button></div></div>'
     )
-
-
-def _history_face(card: dict) -> str:
-    name = html.escape(card["name"])
-    if not card.get("image_url"):
-        return f"<span>{name}</span>"
-    return f'<img src="{html.escape(card["image_url"], quote=True)}" alt="" loading="lazy"><span>{name}</span>'
 
 
 def _verdict(word: str, sentence: str, strip: str, ids: Iterator[str]) -> str:

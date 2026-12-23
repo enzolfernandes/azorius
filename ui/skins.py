@@ -231,13 +231,11 @@ button[kind=tertiary]{color:var(--link)!important}
 
 .az-history>button,.az-drawer>.az-close{all:unset;cursor:pointer;box-sizing:border-box;min-height:40px;padding:0 12px;display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:14px}
 :is(.az-history>button,.az-drawer>.az-close):focus-visible{outline:3px solid var(--link);outline-offset:2px}
-.az-drawer{box-sizing:border-box;border:0;color:var(--ink);background:var(--bg);overflow-y:auto}
-.az-drawer:popover-open{position:fixed;inset:0 auto 0 0;margin:0;width:min(300px,84vw);height:100dvh;max-height:none;padding:16px 16px calc(16px + env(safe-area-inset-bottom));border-right:1px solid var(--line)}
+.az-drawer{box-sizing:border-box;border:0;color:var(--ink);background:var(--bg);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.az-drawer:popover-open{position:fixed;inset:0 auto 0 0;margin:0;width:212px;height:100dvh;max-height:none;padding:16px 16px calc(16px + env(safe-area-inset-bottom));border-right:1px solid var(--line)}
 .az-drawer::backdrop{background:rgba(3,12,34,.72)}
-.az-drawer h4{margin:0 0 8px;padding:0;font-size:15px;line-height:1.3;font-weight:700;color:var(--ink)}
-.az-drawer>.az-close{margin-top:14px}
-.az-drawer>.az-card{display:block}.az-drawer>.az-card>button,.az-drawer>.az-card>span:first-child{display:flex!important;align-items:center;gap:10px;box-sizing:border-box;width:100%;padding:5px 0;color:var(--ink);font-size:14.5px;font-weight:500;line-height:1.25;text-decoration:none}
-.az-drawer>.az-card>button>img{width:46px;flex:none}.az-drawer>.az-card>button>span{min-width:0;overflow-wrap:anywhere}
+.az-drawer>.az-card{display:block;width:170px}.az-drawer>.az-card+.az-card{margin-top:10px}
+.az-drawer>.az-close{position:sticky;bottom:0;margin-top:14px;background:var(--bg)}
 @media(min-width:1180px){
 .az-history.beside>button,.beside>.az-drawer:not(:popover-open)>.az-close{display:none}
 .beside>.az-drawer:not(:popover-open){display:block;position:fixed;inset:var(--history-top,78px) auto 24px max(16px,calc(50vw - 610px));margin:0;width:196px;padding:0;background:transparent}
