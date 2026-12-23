@@ -200,6 +200,11 @@ class Room:
     def is_locked(self) -> bool:
         return len(self._failures) >= MAX_FAILURES_TOTAL
 
+    def knows(self, token: str) -> bool:
+        """A pessoa já entrou nesta sala com o código."""
+        with self._lock:
+            return token in self._people
+
     def touch(self, token: str) -> bool:
         """Marca presença; False se a pessoa não entrou nesta sala."""
         with self._lock:

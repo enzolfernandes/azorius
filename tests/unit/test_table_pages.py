@@ -1,4 +1,4 @@
-"""As telas: convidado na sala, dono na sala e painel no app principal."""
+"""As telas: convidado na sala, dono na sala e acesso de fora nos Ajustes."""
 
 from __future__ import annotations
 
@@ -9,11 +9,11 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from services.config import save_appearance, save_ui_settings
-from services.table_host import CLOSED, OPEN, TableState
+from services.public_link import LinkState
 from services.table_room import DONE, DailyLimit, Reply, Room
-from ui import skins, table_panel, table_room
+from ui import skins, visitors
 
-ROOT = Path(__file__).resolve().parents[2]
+APP = str(Path(__file__).resolve().parents[2] / "ui" / "app_page.py")
 
 
 def answer(author, question, history, show):
@@ -27,21 +27,38 @@ def room(monkeypatch, tmp_path):
     room = Room(
         answer, host_name="Enzo", question_limit=5, hours=1, daily=DailyLimit(tmp_path / "u.json")
     )
-    monkeypatch.setattr(table_room, "ROOM", room)
-    monkeypatch.setattr(table_room, "visitor_is_host", lambda: False)
+    monkeypatch.setattr(visitors, "ROOM", room)
     return room
 
 
+@pytest.fixture
+def be(monkeypatch, room):
+    """Assume um papel; o convidado entra na sala com o código, como pelo portão."""
+
+    def as_guest(name):
+        if not room.knows(name):
+            room.enter(room.code, name, token=name, address="1.1.1.1")
+        monkeypatch.setattr(visitors, "current_role", lambda: visitors.GUEST)
+        monkeypatch.setattr(visitors, "guest_token", lambda: name)
+
+    return as_guest
+
+
+@pytest.fixture
+def owner_key(isolated_data_dir, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "chave-do-dono")
+    monkeypatch.setattr("services.vector_db.initialize_db", lambda **kwargs: None)
+
+
 def page():
-    app = AppTest.from_file(str(ROOT / "ui" / "table_public" / "page.py"), default_timeout=30).run()
+    app = AppTest.from_file(APP, default_timeout=60).run()
     assert not app.exception
     return app
 
 
-def join(app, code, name):
-    app.text_input[0].set_value(code)
-    app.text_input[1].set_value(name)
-    app.button[0].click().run()
+def click(app, label):
+    next(b for b in app.button if b.label == label).click().run()
     assert not app.exception
     return app
 
@@ -50,105 +67,115 @@ def content(app):
     return " ".join(str(e.value) for e in [*app.markdown, *app.html, *app.caption, *app.error])
 
 
-def test_two_guests_share_one_chat(room):
-    ana, beto = join(page(), room.code.lower(), "Ana"), join(page(), room.code, "Beto")
-    ana.chat_input[0].set_value("Posso <b>bloquear</b>?").run()
+def test_two_guests_share_one_chat(room, be):
+    be("Ana")
+    page().chat_input[0].set_value("Posso <b>bloquear</b>?").run()
     deadline = time.time() + 5
     while room.exchanges()[0].status != DONE:
         assert time.time() < deadline
         time.sleep(0.01)
-    seen = content(beto.run())
+    be("Beto")
+    seen = content(page())
     assert "Ana" in seen and "&lt;b&gt;bloquear" in seen
     assert "&lt;img" in seen and 'src="https://mau' not in seen and "<img src=x" not in seen
 
 
-def test_room_wears_the_look_chosen_in_the_app(room, isolated_data_dir):
+def test_guest_sees_nothing_but_the_room(be, owner_key):
     save_ui_settings("openai")
     save_appearance("fundo", {"fundo": "claro"})
+    be("Ana")
     app = page()
     assert skins.css("fundo", "claro") in content(app)
-    # O convidado não tem onde trocar o visual nem ver o provedor.
-    assert not app.radio and not app.segmented_control and "openai" not in content(app)
+    # Forjar o estado da tela não leva o convidado a outra parte do app.
+    app.session_state["app_mode"] = "Configurações"
+    app.run()
+    assert app.chat_input and not app.exception
+    assert not (app.radio or app.segmented_control or app.text_input or app.button)
+    assert "openai" not in content(app) and "api_key" not in app.session_state
 
-    join(app, room.code, "Ana")
     save_appearance("decreto", {"decreto": "escuro"})
     app.run()
     assert skins.css("decreto", "escuro") in content(app)
 
 
-def test_wrong_code_shows_nothing(room):
+def test_nobody_sees_nothing(room, monkeypatch):
     room.join_as_host("t")
     room.ask("t", "segredo da mesa")
-    app = join(page(), "AAAA" if room.code != "AAAA" else "BBBB", "Ana")
-    assert app.error and not app.chat_input
-    assert "segredo" not in content(app)
+    monkeypatch.setattr(visitors, "current_role", lambda: None)
+    app = page()
+    assert not (app.chat_input or app.button or app.text_input)
+    assert "acesso terminou" in app.info[0].value and "segredo" not in content(app)
 
 
-def test_only_the_host_sees_error_details(room, monkeypatch):
-    ana = join(page(), room.code, "Ana")
+def test_only_the_host_sees_error_details(room, be, owner_key, monkeypatch):
+    be("Ana")
+    ana = page()
     ana.chat_input[0].set_value("quebra").run()
     time.sleep(0.2)
     guest_view = content(ana.run())
     assert "não conseguiu responder" in guest_view and "API key" not in guest_view
-    monkeypatch.setattr(table_room, "visitor_is_host", lambda: True)
+    monkeypatch.setattr(visitors, "current_role", lambda: visitors.OWNER)
     host = page()
+    host.segmented_control(key="app_mode").set_value("Juiz de mesa").run()
     assert host.chat_input and "API key" in content(host)
 
 
-def test_closed_room(room):
-    app = join(page(), room.code, "Ana")
+def test_closed_room(room, be):
+    be("Ana")
+    app = page()
     room.close()
     app.run()
     assert "fechou" in app.info[0].value and not app.chat_input
 
 
-def test_room_page_never_touches_private_data():
-    """A página pública não pode importar conversas nem telas do app principal."""
-    import subprocess
-    import sys
-
-    code = (
-        "import sys, tests.fake_table_server; "
-        "print([m for m in sys.modules if m in "
-        "('app', 'services.conversations', 'services.deck_engine')])"
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True
-    )
-    assert result.stdout.strip() == "[]"
-
-
-class FakeHost:
+class FakeLink:
     def __init__(self):
-        self.state = TableState()
-        self.started = None
+        self.state = LinkState()
 
-    def start(self, settings, **options):
-        self.started = (settings, options)
-        self.state = TableState(
-            OPEN, code="KQZM", expires_at=time.time() + 60, local_url="http://127.0.0.1:8502",
-            public_url="https://pc.exemplo.ts.net:8443",
-        )
+    def start(self, port):
+        self.state = LinkState(on=True, url="https://pc.exemplo.ts.net:8443")
 
     def stop(self):
-        self.state = TableState(CLOSED)
+        self.state = LinkState()
 
 
-def test_host_opens_and_closes_from_the_app(isolated_data_dir, monkeypatch):
-    host = FakeHost()
-    monkeypatch.setattr(table_panel, "HOST", host)
-    monkeypatch.setenv("LLM_PROVIDER", "openai")
-    monkeypatch.setenv("OPENAI_API_KEY", "x")
-    monkeypatch.setattr("services.vector_db.initialize_db", lambda **kwargs: None)
+def test_owner_sets_password_link_and_room(owner_key, monkeypatch):
+    link = FakeLink()
+    monkeypatch.setattr(visitors, "LINK", link)
+    monkeypatch.setattr(visitors, "is_on_this_computer", lambda: True)
+    app = page()
+    app.segmented_control(key="app_mode").set_value("Configurações").run()
+    # Sem senha não há como ligar o link.
+    assert not app.toggle
+    fields = {f.label: f for f in app.text_input}
+    fields["Login"].set_value("Enzo")
+    fields["Senha nova"].set_value("jace-chandra-42")
+    fields["Repita a senha"].set_value("jace-chandra-42")
+    click(app, "Criar login")
+    assert visitors.LOGIN.is_configured and not link.state.on
 
-    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
-    app.segmented_control(key="app_mode").set_value("Juiz de mesa").run()
-    assert not app.exception
-    app.text_input[0].set_value("Enzo")
-    next(b for b in app.button if b.label.startswith("Abrir sala")).click().run()
-    assert not app.exception
-    assert host.started[0].api_key == "x" and host.started[1]["host_name"] == "Enzo"
-    assert app.metric[0].value == "KQZM"
+    app.toggle[0].set_value(True).run()
+    assert visitors.LOGIN.wants_link
     assert app.code[0].value == "https://pc.exemplo.ts.net:8443"
-    next(b for b in app.button if b.label == "Encerrar sala").click().run()
-    assert host.state.status == CLOSED
+
+    app.segmented_control(key="app_mode").set_value("Juiz de mesa").run()
+    assert next(f for f in app.text_input if f.label == "Seu nome").value == "Enzo"
+    click(app, "Abrir sala")
+    assert app.metric[0].value == visitors.ROOM.code and app.chat_input
+    assert app.code[0].value == "https://pc.exemplo.ts.net:8443"
+    click(app, "Encerrar sala")
+    assert not visitors.ROOM.is_open and link.state.on
+
+    app.segmented_control(key="app_mode").set_value("Configurações").run()
+    app.toggle[0].set_value(False).run()
+    assert not visitors.LOGIN.wants_link and not link.state.on
+
+
+def test_password_and_link_change_only_on_the_computer(owner_key, monkeypatch):
+    visitors.LOGIN.set_password("Enzo", "jace-chandra-42")
+    monkeypatch.setattr(visitors, "is_on_this_computer", lambda: False)
+    app = page()
+    app.segmented_control(key="app_mode").set_value("Configurações").run()
+    assert not app.exception and not app.toggle
+    assert not any("enha" in f.label for f in app.text_input)
+    assert "/sair" in content(app)

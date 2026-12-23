@@ -7,6 +7,9 @@ from datetime import date
 import pytest
 
 from services import prices
+from services.owner_login import OwnerLogin
+from services.public_link import PublicLink
+from ui import visitors
 
 
 @pytest.fixture(autouse=True)
@@ -14,6 +17,7 @@ def fixed_dollar(monkeypatch):
     """Dólar a R$ 5,00: nenhum teste consulta o Banco Central."""
     monkeypatch.setattr(prices, "_current", prices.DollarRate(5.0, date(2026, 12, 22)))
     monkeypatch.setattr(prices, "_refresh_at", float("inf"))
+
 
 @pytest.fixture
 def isolated_data_dir(tmp_path, monkeypatch):
@@ -44,3 +48,12 @@ def sample_rules_text() -> str:
         "Glossary\n"
         "Ability — An ability is...\n"
     )
+
+
+@pytest.fixture(autouse=True)
+def fresh_visitors(monkeypatch, tmp_path):
+    """Sem senha, sem sala e com a tela aberta pelo dono; cada teste muda o que precisar."""
+    monkeypatch.setattr(visitors, "LOGIN", OwnerLogin(tmp_path / "access.json"))
+    monkeypatch.setattr(visitors, "LINK", PublicLink())
+    monkeypatch.setattr(visitors, "ROOM", None)
+    monkeypatch.setattr(visitors, "current_role", lambda: visitors.OWNER)

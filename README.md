@@ -8,12 +8,14 @@ decks de Commander. Ele tem três modos:
 - **Modo Deckbuilder** — chat agentic em micro-passos, geração rápida (motor Python) ou
   melhoria de lista colada. Orçamento em **R$**: preço da LigaMagic ou, se ela não
   informar, estimativa pelo dólar do dia (PTAX do Banco Central), sempre identificada como tal.
-- **Juiz de mesa** — chat único para a mesa toda, aberto no celular por um link público do
-  Tailscale e um código de 4 letras.
+- **Juiz de mesa** — chat único para a mesa toda, aberto no celular por um código de 4 letras.
+
+O app inteiro também abre fora de casa, por um link público do Tailscale: o dono entra com login e
+senha, e o convidado só no juiz de mesa.
 
 ## Arquitetura
 
-- `app.py` — interface Streamlit (exclusivamente UI; nenhuma lógica de negócio).
+- `app.py` — sobe o servidor: junta o portão, as telas e o link público.
 - `services/` — módulos puros, sem nenhuma importação de Streamlit:
   - `config.py` — validação de provedor/chave (UI ou `.env`).
   - `providers.py` — factory de provedores (LLM + embeddings), ponto único de injeção de dependência.
@@ -33,11 +35,15 @@ decks de Commander. Ele tem três modos:
   - `llm_engine.py` — prompt do juiz, chat agentic do Deckbuilder e streaming.
   - `table_room.py` — sala do juiz de mesa: código, nomes, fila de perguntas e limites.
   - `table_judge.py` — resposta do juiz para a sala, com as mesmas etapas do Modo Juiz.
-  - `table_host.py` / `funnel.py` — abrem e fecham o processo da sala e o link do Tailscale.
-  - `access.py` — separa o dono da sala de quem chega pelo link.
-- `ui/` — telas do juiz de mesa: painel do dono (`table_panel.py`), processo da sala
-  (`table_server.py`) e chat (`table_room.py`). Também a aparência de tudo: cores, fontes e
-  ornamentos dos três visuais (`skins.py`) e os blocos de tela (`blocks.py`).
+  - `owner_login.py` — login e senha do dono, aparelhos conectados e limite de tentativas.
+  - `public_link.py` / `funnel.py` — abrem e fecham o link do Tailscale junto com o app.
+  - `access.py` — separa quem está no próprio PC de quem chega pelo link.
+- `ui/` — telas, sem lógica de negócio:
+  - `gate.py` — portão que roda antes do Streamlit: tela de entrada, senha e código da sala.
+  - `visitors.py` — quem está usando cada aba: dono, convidado ou ninguém.
+  - `app_page.py` — Juiz, Decks e Ajustes; `access_panel.py` — ajustes do acesso de fora.
+  - `table_panel.py` / `table_room.py` — painel da mesa e o chat comum.
+  - `skins.py` / `blocks.py` — cores, fontes e ornamentos dos três visuais e os blocos de tela.
 - `scripts/setup_rules.py` — download automático do arquivo oficial de Regras Abrangentes (.txt).
 - `scripts/evaluate_judge.py` — roda essa medição (perguntas em `evals/judge_questions.json`).
 - `data/` — regras baixadas e banco vetorial persistente (gerados localmente).
@@ -87,7 +93,7 @@ nome de uma carta para ver a arte e no número de uma regra para ler o texto ofi
 
 Em **Ajustes** há três visuais no tema da guilda Azorius: **Faixa azul**, **Fundo azul** e **Moldura
 de decreto**. Cada um tem cores claras, escuras ou iguais às do aparelho e lembra a própria escolha.
-A sala do juiz de mesa usa o visual escolhido, mas os convidados não têm acesso aos Ajustes.
+A sala do juiz de mesa e a tela de entrada usam o visual escolhido, mas os convidados não têm acesso aos Ajustes.
 
 ## Modo Deckbuilder
 
@@ -113,106 +119,44 @@ Em 23/12/2026 a LigaMagic barrava o app com verificação antirrobô, na nuvem e
 Numa amostra de 20 cartas colhida em 23/12/2026 (`evals/ligamagic_sample.csv`, menor preço da edição mostrada pela LigaMagic) a estimativa
 errou 21% por carta na mediana e somou 10% a mais no total. Cartas isoladas podem errar bem mais.
 
-## Juiz de mesa
+## Acesso de fora
 
-No computador onde o app roda:
+Uma vez, no computador onde o app roda:
 
-1. Abra **Mesa**, diga seu nome e clique em **Abrir sala e link público**.
-2. Mande o link e o código aos convidados. Eles não instalam nada: digitam o código e um nome.
-3. Clique em **Abrir o chat** para entrar também. No fim, **Encerrar sala** tira o link do ar.
+1. Abra **Ajustes → Acesso de fora** e crie um login e uma senha (pelo menos 10 caracteres).
+2. Ligue **Link público ligado** e guarde o endereço que aparece. Ele se repete a cada vez que o app abre.
+
+No celular ou em outra rede, abra o endereço e entre com o login: o app inteiro aparece, e o aparelho
+fica conectado por 30 dias. O link funciona enquanto o computador estiver ligado com o Azorius aberto,
+cai quando o app fecha e volta sozinho quando ele abre de novo.
 
 O que protege a sua chave e as suas conversas:
 
-- **Processo separado:** o link alcança só a página da sala, em outra porta. O app principal
-  (Ajustes, Decks, conversas salvas) não está nesse endereço.
-- **Link só durante o jogo:** ele cai quando a sala é encerrada, expira ou o app fecha.
-- **Código:** 10 erros em 10 minutos bloqueiam o endereço; 100 erros no total trancam a entrada.
-- **Gasto:** uma resposta por vez, limite de perguntas por sala e 100 por dia somando todas.
-
-O chat não é gravado: fechou a sala, a conversa some.
+- **Portão antes do app:** sem senha nem código, o visitante recebe só a tela de entrada. Páginas,
+  arquivos e conexões do app são recusados.
+- **Senha:** só o resumo criptográfico fica em `data/access.json`. Ela só é criada ou trocada no próprio
+  computador, onde o app abre sem senha; esqueceu, é só trocar ali.
+- **Tentativas:** 10 erros em 10 minutos bloqueiam o endereço; 100 erros somados seguram logins novos
+  por 10 minutos, sem derrubar quem já entrou.
+- **Aparelho perdido:** **Desconectar todos os aparelhos**, ou trocar a senha, encerra os acessos.
+- **Só pelo Tailscale:** o app não atende a rede local diretamente; em casa, use o mesmo link.
 
 **Requisitos no Tailscale (uma vez):** ele instalado e conectado neste computador, com HTTPS e
 [Funnel](https://tailscale.com/docs/features/tailscale-funnel) liberados na conta. Se faltar a
-liberação do Funnel, a tela mostra o endereço para liberar. A sala usa a porta 8443 (ou 10000) e
-não mexe no que já estiver publicado em outras portas.
+liberação do Funnel, a tela mostra o endereço para liberar. O app usa a porta 8443 (ou 10000, se ela
+estiver ocupada) e não mexe no que já estiver publicado em outras portas.
 
-## Compartilhar o app inteiro
+## Juiz de mesa
 
-Para uma mesa de jogo, use o **Juiz de mesa**, acima. Os caminhos abaixo abrem o app todo.
+1. Com o link público ligado, abra **Mesa**, diga seu nome e clique em **Abrir sala**.
+2. Mande o link e o código aos convidados. Eles não instalam nada: escolhem **Entrar como convidado**,
+   digitam o código e um nome.
+3. Converse ali mesmo. No fim, clique em **Encerrar sala**.
 
-Cada visitante usa a **própria** chave em Ajustes. Se houver chave no `.env` do host,
-qualquer visitante consegue usá-la, então deixe o `.env` sem chave ao compartilhar. As conversas
-salvas ainda são comuns a todos os visitantes.
-
-### Na mesma rede (LAN)
-
-No computador host:
-
-```bash
-streamlit run app.py --server.address 0.0.0.0 --server.port 8501
-```
-
-Descubra o IP local do host (ex.: `ipconfig` no Windows) e acesse no outro dispositivo:
-
-```
-http://192.168.x.x:8501
-```
-
-### Fora da rede (tunnel)
-
-Exponha a porta 8501 com um tunnel, por exemplo:
-
-- [ngrok](https://ngrok.com/): `ngrok http 8501`
-- [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/): `cloudflared tunnel --url http://localhost:8501`
-
-Envie a URL gerada. O host precisa ter rodado `scripts/setup_rules.py` antes; a primeira abertura por provedor (Gemini vs OpenAI) pode demorar pela ingestão do Chroma.
-
-### Streamlit Community Cloud
-
-Hospedagem gratuita da Streamlit a partir do GitHub. Boa para URL pública; o disco é limitado/efêmero, então a **primeira ingestão do Chroma** pode ser lenta ou precisar ser refeita após restart.
-
-#### Pré-requisitos
-
-1. Conta em [share.streamlit.io](https://share.streamlit.io) e GitHub conectado.
-2. Repositório do Azorius no GitHub (público ou privado com permissão ao Streamlit).
-3. Push do código atualizado: na primeira execução o app **baixa sozinho** as
-   Comprehensive Rules se `data/MagicCompRules.txt` não estiver no repo.
-   Não versione a pasta `data/chroma/`.
-
-#### Criar o app
-
-1. Em [share.streamlit.io](https://share.streamlit.io) → **New app**.
-2. Selecione o repositório, a branch `master` e o arquivo principal: `app.py`.
-3. **Deploy**.
-
-#### Secrets (opcional)
-
-Se quiser pré-preencher provedor/chave via ambiente (usado se ninguém digitar outra), em **App settings → Secrets**:
-
-```toml
-LLM_PROVIDER = "gemini"
-GOOGLE_API_KEY = "sua-chave"
-# OPENAI_API_KEY = "..."
-# ANTHROPIC_API_KEY = "..."
-```
-
-Recomendado para demo: cada visitante colar a **própria** chave em Ajustes (não exponha a sua nos Secrets se o app for público).
-
-#### Depois do deploy
-
-1. Abra a URL `https://….streamlit.app`.
-2. Em **Ajustes**, escolha o provedor, cole a chave e clique em **Aplicar**.
-3. A **primeira** visita por provedor baixa/ingere o índice Chroma — pode levar vários minutos; não feche a aba.
-4. Push na branch redesploya o app.
-
-#### Limitações
-
-- App “dorme” após ociosidade; a próxima visita demora a acordar.
-- Disco não é storage permanente confiável: o Chroma pode ser reconstruído.
-- Claude usa embeddings locais (MiniLM): ingestão ainda mais pesada no plano free.
-- Se a build falhar, veja **Manage app → Logs**.
-
-Para testes rápidos com amigos mantendo o índice estável na sua máquina, preferir tunnel/LAN (seções acima).
+O convidado vê só o chat da sala, sem Juiz, Decks, Ajustes nem conversas salvas. Ele sai quando a sala
+é encerrada ou expira. 10 códigos errados em 10 minutos bloqueiam o endereço, e 100 no total trancam
+a entrada. O gasto é limitado: uma resposta por vez, teto de perguntas por sala e 100 por dia somando
+todas. O chat não é gravado: fechou a sala, a conversa some.
 
 ## Uso
 

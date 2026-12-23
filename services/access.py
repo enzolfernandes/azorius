@@ -1,4 +1,4 @@
-"""Separa o dono da sala, no próprio PC, de quem chegou pelo link público.
+"""Separa quem está no próprio PC de quem chegou pelo link público.
 
 Na dúvida, é visitante.
 """
@@ -36,7 +36,7 @@ def is_local_visit(ip: str | None, headers: Mapping[str, str]) -> bool:
 
 
 def visitor_address(ip: str | None, headers: Mapping[str, str]) -> str:
-    """Endereço para contar tentativas de código.
+    """Endereço para contar tentativas de código e de senha.
 
     X-Forwarded-For só vale vindo do proxy local; numa conexão direta, quem
     visita escreveria o que quisesse ali. Em IPv6 vale a rede /64 inteira, que

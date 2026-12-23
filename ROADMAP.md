@@ -18,6 +18,7 @@ Backlog e status. Itens `[x]` já estão no código.
 - [x] **Regras sempre atuais** — verificação semanal e reindexação só do que mudou.
 - [x] **Medição** — `scripts/evaluate_judge.py`.
 - [x] **Juiz de mesa** — sala com chat único, código de 4 letras e link pelo Tailscale Funnel.
+- [x] **Acesso de fora** — app inteiro pelo mesmo link, com login e senha; convidado só na sala.
 
 ## UX / interface
 
@@ -29,5 +30,5 @@ Backlog e status. Itens `[x]` já estão no código.
 
 ## Notas
 
-- Manter isolamento: telas em `app.py` e `ui/`, lógica em `services/`.
+- Manter isolamento: telas em `ui/`, lógica em `services/`.
 - Juiz (RAG) e Deckbuilder permanecem desacoplados; refinamentos de UX não devem alterar o pipeline de regras.
