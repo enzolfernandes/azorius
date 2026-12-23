@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+from services.card_roles import LAND, classify_role
 from services.config import resolve_brl_price
 from services.deck_composition import (
     PACKAGE_LABELS_PT,
@@ -17,76 +18,27 @@ from services.deck_composition import (
     format_range,
     gaps_from_counts,
 )
+from services.deck_engine import price_source
 from services.decklist_parse import parse_pasted_decklist
 from services.ligamagic_prices import fetch_ligamagic_brl
-from services.scryfall_api import fetch_card_market_info, fetch_commander
+from services.scryfall_api import fetch_card_market_info, fetch_commander, prefetch_cards
 
-# Compat: mínimo da faixa por pacote (sem protection).
-PACKAGE_TARGETS: dict[str, int] = {
-    pkg: lo for pkg, (lo, _hi) in PACKAGE_RANGES.items()
+
+_SOURCE_NOTE = {
+    "ligamagic": "preços da LigaMagic",
+    "estimated": "preços estimados, a LigaMagic não respondeu",
+    "mixed": "parte da LigaMagic, parte estimada",
+    None: "nenhum preço encontrado",
 }
-
-
-def _classify(card: dict[str, Any]) -> str:
-    type_line = (card.get("type_line") or "").lower()
-    oracle = (card.get("oracle_text") or "").lower()
-    name = (card.get("name") or "").lower()
-
-    if "land" in type_line:
-        return "lands"
-    if any(
-        k in oracle
-        for k in (
-            "destroy all",
-            "exile all",
-            "each creature",
-            "all creatures",
-            "board wipe",
-        )
-    ) or "wrath" in name:
-        return "board_wipe"
-    if any(
-        k in oracle
-        for k in (
-            "destroy target",
-            "exile target",
-            "counter target",
-            "return target",
-            "fight",
-            "-destroy",
-        )
-    ) or "removal" in name:
-        return "removal"
-    if any(
-        k in oracle
-        for k in (
-            "add {",
-            "search your library for a land",
-            "put a land",
-            "mana of any color",
-        )
-    ) or "sol ring" in name:
-        return "ramp"
-    if any(
-        k in oracle
-        for k in (
-            "draw a card",
-            "draw two",
-            "draw three",
-            "look at the top",
-            "scry",
-        )
-    ):
-        return "draw"
-    # Proteção e restante contam como sinergia/tema na auditoria de gaps.
-    return "synergy"
 
 
 def normalize_decklist(text: str) -> dict[str, Any]:
     """Parse + Scryfall (nome) + LigaMagic (R$): entradas, gaps e total BRL."""
     parsed = parse_pasted_decklist(text)
+    prefetch_cards([name for _qty, name in parsed])
     resolved: list[dict[str, Any]] = []
     missing: list[str] = []
+    names: dict[str, str] = {}
     unpriced: list[str] = []
     by_package: dict[str, list[dict[str, Any]]] = defaultdict(list)
     total_brl = 0.0
@@ -96,14 +48,20 @@ def normalize_decklist(text: str) -> dict[str, Any]:
         if info is None:
             missing.append(name)
             continue
-        liga = fetch_ligamagic_brl(info["name"])
-        brl, _source = resolve_brl_price(ligamagic_brl=liga, usd=info.get("usd"))
+        names[name.lower()] = info["name"]
+        if "basic" in info.get("type_line", "").lower().split():
+            brl, source = 0.0, None
+        else:
+            brl, source = resolve_brl_price(
+                ligamagic_brl=fetch_ligamagic_brl(info["name"]), usd=info.get("usd")
+            )
         entry = {
             "qty": qty,
             "name": info["name"],
             "mana_cost": info.get("mana_cost", ""),
             "cmc": info.get("cmc", 0.0),
             "brl": brl,
+            "source": source,
             "type_line": info.get("type_line", ""),
             "oracle_text": info.get("oracle_text", ""),
         }
@@ -111,7 +69,8 @@ def normalize_decklist(text: str) -> dict[str, Any]:
             unpriced.append(info["name"])
         else:
             total_brl += float(brl) * qty
-        pkg = _classify(entry)
+        role = classify_role(entry)
+        pkg = "lands" if role == LAND else role
         entry["package"] = pkg
         resolved.append(entry)
         by_package[pkg].append(entry)
@@ -123,6 +82,7 @@ def normalize_decklist(text: str) -> dict[str, Any]:
     return {
         "entries": resolved,
         "missing": missing,
+        "names": names,
         "unpriced": unpriced,
         "by_package": {k: list(v) for k, v in by_package.items()},
         "counts": counts,
@@ -130,7 +90,7 @@ def normalize_decklist(text: str) -> dict[str, Any]:
         "total_cards": total_cards,
         "total_brl": round(total_brl, 2),
         "currency": "BRL",
-        "price_source": "ligamagic",
+        "price_source": price_source(e["source"] for e in resolved),
     }
 
 
@@ -161,8 +121,8 @@ def build_upgrade_brief(
 
     lines.append(f"Cartas resolvidas: {analysis['total_cards']} (meta Commander ~99+1)")
     lines.append(
-        f"Valor estimado LigaMagic: R$ {analysis['total_brl']} "
-        f"(só cartas com preço BRL; fonte={analysis['price_source']})"
+        f"Valor da lista: R$ {analysis['total_brl']} "
+        f"(só cartas com preço; {_SOURCE_NOTE[analysis['price_source']]})"
     )
     if analysis["missing"]:
         lines.append("Não encontradas no Scryfall: " + ", ".join(analysis["missing"][:20]))
@@ -193,7 +153,7 @@ def build_upgrade_brief(
     else:
         lines.append("### Gaps: nenhum déficit óbvio nos pacotes medidos.")
 
-    lines.append("### Lista atual (Nx Nome · R$ unitário LigaMagic)")
+    lines.append("### Lista atual (Nx Nome · R$ unitário)")
     for entry in analysis["entries"]:
         brl = entry.get("brl")
         price_bit = f" · R$ {brl:.2f}" if brl is not None else " · sem preço BRL"
@@ -204,7 +164,8 @@ def build_upgrade_brief(
         "1. Foque em upgrades por pacote com déficit; sugira cortes e entradas.\n"
         "2. Orçamento só em R$. Use tools de preço; sem preço → "
         "não invente e não mencione dólar.\n"
-        "3. Saída de listas no formato Nx Nome com # Headers.\n"
+        "3. Saída no formato Nx Nome: o que sai vai em `# Cortes` e o que entra "
+        "em `# Entradas`.\n"
         "4. Não invente cartas fora da identidade se o comandante estiver claro."
     )
     return "\n".join(lines), analysis

@@ -6,6 +6,7 @@ precisa (imagem, texto de oracle e rulings).
 """
 
 import re
+import threading
 import time
 import unicodedata
 
@@ -13,15 +14,28 @@ import requests
 
 SCRYFALL_NAMED_URL = "https://api.scryfall.com/cards/named"
 SCRYFALL_SEARCH_URL = "https://api.scryfall.com/cards/search"
+SCRYFALL_COLLECTION_URL = "https://api.scryfall.com/cards/collection"
 REQUEST_TIMEOUT = 10
 NETWORK_RETRIES = 2
 
-# O Scryfall pede um User-Agent identificável e no máximo ~10 req/s.
+# O Scryfall pede um User-Agent identificável.
 HEADERS = {
     "User-Agent": "AzoriusJudge/0.1 (prototipo local de juiz de regras)",
     "Accept": "application/json",
 }
-RATE_LIMIT_DELAY = 0.1
+# search, named e collection aceitam 2 requisições por segundo; passar disso
+# devolve 429 e bloqueia o acesso por 30 s.
+RATE_LIMIT_DELAY = 0.5
+RATE_LIMIT_BLOCK_SECONDS = 30
+COLLECTION_BATCH = 75
+PRICE_BATCH = 20  # nomes por busca, para a consulta não passar do tamanho aceito
+CARD_CACHE_TTL = 60 * 60 * 12
+CARD_CACHE_MAX = 5000
+
+_throttle_lock = threading.Lock()
+_next_request_at = 0.0
+# Cartas já vistas neste processo: nome em minúsculas -> (instante, payload).
+_card_cache: dict[str, tuple[float, dict]] = {}
 
 # Tokens irrelevantes ao cruzar nome resolvido × pergunta do jogador.
 _CONTENT_STOPWORDS = frozenset(
@@ -136,15 +150,118 @@ def _extract_oracle_text(card: dict) -> str:
     return "\n---\n".join(parts)
 
 
-def _get(url: str, params: dict | None = None) -> requests.Response | None:
-    """GET com rate limit e retry para erros transitórios de rede."""
+def _wait_turn(extra: float = 0.0) -> None:
+    """Espaça as requisições do processo inteiro, não só as desta sessão."""
+    global _next_request_at
+    with _throttle_lock:
+        now = time.monotonic()
+        start = max(now, _next_request_at) + extra
+        _next_request_at = start + RATE_LIMIT_DELAY
+    time.sleep(max(0.0, start - now))
+
+
+def _request(
+    url: str, *, params: dict | None = None, json: dict | None = None
+) -> requests.Response | None:
+    """GET (ou POST com `json`) com espaçamento, retry de rede e espera no 429."""
+    extra = 0.0
+    response = None
     for _ in range(NETWORK_RETRIES + 1):
+        _wait_turn(extra)
         try:
-            time.sleep(RATE_LIMIT_DELAY)
-            return requests.get(url, params=params, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+            if json is not None:
+                response = requests.post(
+                    url, json=json, headers=HEADERS, timeout=REQUEST_TIMEOUT
+                )
+            else:
+                response = requests.get(
+                    url, params=params, headers=HEADERS, timeout=REQUEST_TIMEOUT
+                )
         except requests.RequestException:
             continue
-    return None
+        if response.status_code != 429:
+            return response
+        extra = RATE_LIMIT_BLOCK_SECONDS
+    return response
+
+
+def _get(url: str, params: dict | None = None) -> requests.Response | None:
+    return _request(url, params=params)
+
+
+def _remember(card: dict, *aliases: str) -> None:
+    if len(_card_cache) > CARD_CACHE_MAX:
+        _card_cache.clear()
+    name = card.get("name") or ""
+    for key in {name, name.split(" // ")[0], *aliases}:
+        if key.strip():
+            _card_cache[key.strip().lower()] = (time.time(), card)
+
+
+def _cached_card(name: str) -> dict | None:
+    hit = _card_cache.get(name.strip().lower())
+    if hit is None or time.time() - hit[0] > CARD_CACHE_TTL:
+        return None
+    return hit[1]
+
+
+def prefetch_cards(names: list[str]) -> None:
+    """Carrega várias cartas de uma vez (75 por requisição) para o cache.
+
+    Nomes não reconhecidos ficam para a busca individual, que é tolerante.
+    """
+    pending = list(
+        dict.fromkeys(
+            name.split(" // ")[0].strip()
+            for name in names or []
+            if name and name.strip() and _cached_card(name) is None
+        )
+    )
+    for start in range(0, len(pending), COLLECTION_BATCH):
+        batch = pending[start : start + COLLECTION_BATCH]
+        response = _request(
+            SCRYFALL_COLLECTION_URL,
+            json={"identifiers": [{"name": name} for name in batch]},
+        )
+        if response is None or response.status_code != 200:
+            return
+        try:
+            cards = response.json().get("data") or []
+        except ValueError:
+            return
+        for card in cards:
+            _remember(card)
+
+
+def cheapest_usd(names: list[str]) -> dict[str, float]:
+    """Preço da impressão mais barata, por nome em minúsculas.
+
+    A impressão que o Scryfall mostra por padrão às vezes não tem preço, mesmo
+    em cartas comuns. Nomes sem preço em nenhuma impressão ficam de fora.
+    """
+    prices: dict[str, float] = {}
+    pending = list(dict.fromkeys(name for name in names if name))
+    for start in range(0, len(pending), PRICE_BATCH):
+        batch = pending[start : start + PRICE_BATCH]
+        exact = " or ".join(f'!"{name}"' for name in batch)
+        response = _get(
+            SCRYFALL_SEARCH_URL,
+            {"q": f"game:paper prefer:usd-low ({exact})", "unique": "cards"},
+        )
+        if response is None or response.status_code != 200:
+            continue
+        try:
+            cards = response.json().get("data") or []
+        except ValueError:
+            continue
+        wanted = {name.lower() for name in batch}
+        for card in cards:
+            name, usd = (card.get("name") or "").lower(), _parse_usd(card)
+            if usd is None:
+                usd = _parse_usd(card, "usd_foil")
+            if name in wanted and usd is not None:
+                prices[name] = usd
+    return prices
 
 
 def _named_lookup(params: dict) -> dict | None:
@@ -279,6 +396,17 @@ def _card_like_phrase(question: str, anchors: set[str]) -> str | None:
 
 
 def _lookup_card_raw(card_name: str) -> dict | None:
+    """Resolve um nome, reaproveitando cartas já consultadas."""
+    cached = _cached_card(card_name)
+    if cached is not None:
+        return cached
+    card = _search_card_raw(card_name)
+    if card is not None:
+        _remember(card, card_name)
+    return card
+
+
+def _search_card_raw(card_name: str) -> dict | None:
     """Resolve um nome via fuzzy inglês e/ou busca multilíngue.
 
     Nomes com caracteres não-ASCII (ex.: "Sede de Grão-vampiro") tentam a
@@ -372,9 +500,9 @@ def fetch_card_data(card_name: str, question: str | None = None) -> dict | None:
     }
 
 
-def _parse_usd(card: dict) -> float | None:
+def _parse_usd(card: dict, field: str = "usd") -> float | None:
     """Extrai o preço USD do payload Scryfall; None se indisponível."""
-    raw = (card.get("prices") or {}).get("usd")
+    raw = (card.get("prices") or {}).get(field)
     if raw is None or raw == "":
         return None
     try:
@@ -383,16 +511,29 @@ def _parse_usd(card: dict) -> float | None:
         return None
 
 
+def _extract_mana_cost(card: dict) -> str:
+    """Custo de mana; nas cartas de duas faces, o da frente."""
+    if card.get("mana_cost"):
+        return card["mana_cost"]
+    faces = card.get("card_faces") or []
+    return (faces[0].get("mana_cost") or "") if faces else ""
+
+
 def _normalize_pool_card(card: dict) -> dict:
     """Normaliza uma carta Scryfall para o pipeline do Deckbuilder."""
     return {
         "name": card.get("name", ""),
         "color_identity": list(card.get("color_identity") or []),
+        "mana_cost": _extract_mana_cost(card),
         "cmc": float(card.get("cmc") or 0),
         "prices": {"usd": _parse_usd(card)},
         "type_line": card.get("type_line", ""),
         "oracle_text": _extract_oracle_text(card),
         "image_url": _extract_image_url(card),
+        "edhrec_rank": card.get("edhrec_rank"),
+        "produced_mana": list(card.get("produced_mana") or []),
+        # Campo fora da documentação; a busca is:gamechanger é a fonte principal.
+        "game_changer": bool(card.get("game_changer")),
     }
 
 
@@ -453,6 +594,11 @@ def fetch_card_market_info(name: str) -> dict | None:
     card = _lookup_card_raw(name)
     if card is None:
         return None
+    prices = card.get("prices")
+    if prices and prices.get("usd") is None:
+        # "" marca no cache que já procuramos e não há preço.
+        found = cheapest_usd([card.get("name", name)])
+        prices["usd"] = next(iter(found.values()), "")
     return {
         "name": card.get("name", name),
         "mana_cost": card.get("mana_cost", "") or "",
@@ -474,48 +620,39 @@ def fetch_card_image_url(name: str) -> str | None:
     return _extract_image_url(card)
 
 
-def fetch_commander_card_pool(
-    commander_name: str, *, max_cards: int = 400
-) -> list[dict]:
-    """Busca candidatos legais em Commander para o comandante informado.
-
-    Usa a sintaxe Scryfall `commander:"Nome"` (identidade legal, exclusão do
-    próprio comandante na prática via dedupe). Pagina até `max_cards`.
-    Cada item: name, color_identity, cmc, prices.usd, type_line, oracle_text.
-    """
-    if max_cards <= 0:
-        return []
-
-    # unique=cards evita reprints; order=edhrec prioriza staples do formato.
-    query = f'commander:"{commander_name}" -is:funny game:paper'
+def is_valid_commander(name: str) -> bool | None:
+    """Confere se a carta pode ser comandante; None se a API não respondeu."""
     response = _get(
-        SCRYFALL_SEARCH_URL,
-        {"q": query, "unique": "cards", "order": "edhrec"},
+        SCRYFALL_SEARCH_URL, {"q": f'!"{name}" is:commander f:commander'}
     )
-    if response is None or response.status_code != 200:
-        return []
+    if response is None:
+        return None
+    if response.status_code == 200:
+        return True
+    return False if response.status_code == 404 else None
 
-    pool: list[dict] = []
-    seen_names: set[str] = set()
-    commander_key = commander_name.strip().lower()
 
+def search_cards(query: str, *, max_cards: int = 175) -> list[dict] | None:
+    """Cartas de uma busca, das mais às menos usadas em Commander.
+
+    Devolve [] quando nada corresponde e None quando a API falhou.
+    """
+    response = _get(
+        SCRYFALL_SEARCH_URL, {"q": query, "unique": "cards", "order": "edhrec"}
+    )
+    found: list[dict] = []
     while response is not None and response.status_code == 200:
         try:
             payload = response.json()
         except ValueError:
             break
-        for raw in payload.get("data", []):
-            normalized = _normalize_pool_card(raw)
-            key = normalized["name"].strip().lower()
-            if not key or key in seen_names or key == commander_key:
-                continue
-            seen_names.add(key)
-            pool.append(normalized)
-            if len(pool) >= max_cards:
-                return pool
-
-        if not payload.get("has_more") or not payload.get("next_page"):
-            break
-        response = _get(payload["next_page"])
-
-    return pool
+        for raw in payload.get("data") or []:
+            _remember(raw)
+            found.append(_normalize_pool_card(raw))
+        next_page = payload.get("next_page")
+        if len(found) >= max_cards or not payload.get("has_more") or not next_page:
+            return found[:max_cards]
+        response = _get(next_page)
+    if response is not None and response.status_code == 404:
+        return []
+    return found or None

@@ -1,4 +1,4 @@
-"""CLI: baixa o arquivo oficial de Regras Abrangentes (Comprehensive Rules).
+"""CLI: baixa ou atualiza o arquivo oficial de Regras Abrangentes (Comprehensive Rules).
 
 Uso:
     python scripts/setup_rules.py
@@ -11,15 +11,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from services.config import RULES_FILE
-from services.rules_setup import RulesDownloadError, ensure_rules_file
+from services.rules_setup import RulesDownloadError, effective_date, ensure_rules_file
 
 
 def main() -> int:
     try:
-        print("Garantindo Comprehensive Rules em data/MagicCompRules.txt ...")
-        path = ensure_rules_file(RULES_FILE)
-        size_kb = path.stat().st_size / 1024
-        print(f"OK: regras em {path} ({size_kb:.0f} KB)")
+        print("Conferindo a versão oficial das Comprehensive Rules em data/MagicCompRules.txt ...")
+        path = ensure_rules_file(RULES_FILE, force_check=True)
+        date = effective_date(path.read_text(encoding="utf-8")) or "data não encontrada"
+        print(f"OK: regras em {path} (em vigor desde: {date})")
         return 0
     except RulesDownloadError as exc:
         print(f"ERRO: {exc}")

@@ -1,0 +1,95 @@
+"""Fluxos do Deckbuilder na interface, sem rede nem LLM reais."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import streamlit as st
+from streamlit.testing.v1 import AppTest
+
+from services.deck_assembly import total_cards
+from tests.unit.test_deck_selection import ELVES, make_pool
+
+APP = str(Path(__file__).resolve().parents[2] / "app.py")
+
+
+class FakeProvider:
+    name = "openai"
+    chat_answer = "# Cortes\n1x Shock\n\n# Entradas\n1x Opt"
+
+    def quick_chat(self, system, user):
+        return "Elfos crescem e atacam.\n# Ramp\n1x Carta Inventada"
+
+    def chat_with_tools(self, *args, **kwargs):
+        return self.chat_answer
+
+
+@pytest.fixture
+def app(isolated_data_dir, monkeypatch):
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    pool = make_pool()
+    cards = {c["name"].lower(): c for c in pool}
+
+    def info(name):
+        base = cards.get(name.lower(), {"name": name, "type_line": "Instant", "oracle_text": ""})
+        return {"mana_cost": "", "cmc": 1.0, "usd": 1.0, **base}
+
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    monkeypatch.setattr("services.providers.get_provider", lambda settings: FakeProvider())
+    for module in ("deck_engine", "deck_upgrade", "ligamagic_prices"):
+        monkeypatch.setattr(f"services.{module}.fetch_ligamagic_brl", lambda name: None)
+    for module in ("deck_engine", "deck_upgrade", "scryfall_api"):
+        monkeypatch.setattr(f"services.{module}.fetch_card_market_info", info)
+        monkeypatch.setattr(f"services.{module}.prefetch_cards", lambda names: None)
+    monkeypatch.setattr("services.scryfall_api.fetch_card_image_url", lambda name: None)
+    monkeypatch.setattr("services.deck_engine.fetch_commander", lambda name: dict(ELVES))
+    monkeypatch.setattr("services.deck_engine.is_valid_commander", lambda name: True)
+    monkeypatch.setattr(
+        "services.deck_engine.search_cards",
+        lambda query, max_cards=175: [] if query == "is:gamechanger" else pool,
+    )
+    app = AppTest.from_file(APP, default_timeout=120).run()
+    click(app, "Aplicar")
+    app.session_state["app_mode"] = "Modo Deckbuilder"
+    return app
+
+
+def click(app, label):
+    next(b for b in app.button if b.label == label).click().run()
+    assert not app.exception
+
+
+def open_flow(app, flow):
+    app.run()
+    next(r for r in app.radio if flow in r.options).set_value(flow).run()
+    assert not app.exception
+
+
+def generate(app):
+    next(t for t in app.text_input if t.label == "Comandante").set_value("elfa")
+    next(c for c in app.checkbox if "Sem limite" in c.label).check()
+    click(app, "Gerar deck")
+
+
+def test_quick_generation_keeps_official_list_and_notes(app):
+    open_flow(app, "Geração rápida")
+    generate(app)
+    answer = app.session_state["deckbuilder_messages"][-1]["content"]
+    assert "Elfos crescem" in answer and "Carta Inventada" not in answer
+    assert "sem limite" in answer and "estimados" in answer
+    assert total_cards(app.session_state["assembled_deck"]) == 100
+    generate(app)
+    assert total_cards(app.session_state["assembled_deck"]) == 100
+
+
+def test_pasted_list_replaces_deck_and_cuts_apply(app):
+    open_flow(app, "Melhorar lista")
+    app.text_area[0].set_value("14 Island\n1 Shock (M21) 159\n1 Counterspell")
+    click(app, "Auditar e pedir upgrades")
+    deck = {c["name"]: c["qty"] for c in app.session_state["assembled_deck"]}
+    assert deck == {"Island": 14, "Counterspell": 1, "Opt": 1}
+    answer = app.session_state["deckbuilder_messages"][-1]["content"]
+    assert "16 cartas reconhecidas" in answer and "Abaixo do recomendado" in answer

@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
-from services.decklist_parse import parse_card_line, parse_decklist_text, parse_pasted_decklist
+import pytest
+
+from services.decklist_parse import (
+    is_cut_section,
+    normalize_pasted_text,
+    parse_card_line,
+    parse_decklist_text,
+    parse_pasted_decklist,
+    parse_pasted_sections,
+)
 
 
 class TestParseCardLine:
@@ -59,3 +68,44 @@ class TestParsePastedDecklist:
             (1, "Counterspell"),
             (2, "Negate"),
         ]
+
+    def test_quantity_without_x_keeps_the_number(self):
+        assert parse_pasted_decklist("14 Island\n1 Sol Ring") == [
+            (14, "Island"),
+            (1, "Sol Ring"),
+        ]
+
+    def test_moxfield_and_arena_exports(self):
+        text = (
+            "Commander\n1 Niv-Mizzet, Parun (GRN) 192 *F*\n\n"
+            "Deck\n1 Sol Ring (CMM) 464\n1 Fire // Ice (MH2) 290\n10 Island (UST) 213a\n4 Island\n"
+            "\nSideboard\n1 Negate\n"
+        )
+        assert parse_pasted_decklist(text) == [
+            (1, "Niv-Mizzet, Parun"),
+            (1, "Sol Ring"),
+            (1, "Fire // Ice"),
+            (14, "Island"),
+        ]
+
+    def test_counted_headings_and_bullets(self):
+        text = "Terrenos (36)\n- 2 Island\nCriaturas (1):\n* 1x Baral, Chief of Compliance [Ramp]"
+        assert parse_pasted_sections(text) == [
+            ("Terrenos", 2, "Island"),
+            ("Criaturas", 1, "Baral, Chief of Compliance"),
+        ]
+
+    def test_normalized_text_reads_back_the_same(self):
+        text = "Deck\n14 Ilha\n1 Sol Ring"
+        normalized = normalize_pasted_text(text, {"ilha": "Island"})
+        assert normalized == "# Deck\n14x Island\n1x Sol Ring"
+        assert parse_pasted_decklist(normalized) == [(14, "Island"), (1, "Sol Ring")]
+
+
+@pytest.mark.parametrize(
+    "title,expected",
+    [("Cortes", True), ("Saídas (3)", True), ("Sugestões de corte:", True), ("Cuts", True),
+     ("Remoções", False), ("Entradas", False), ("Entradas após os cortes", False), ("", False)],
+)
+def test_cut_sections(title, expected):
+    assert is_cut_section(title) is expected

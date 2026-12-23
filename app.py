@@ -14,6 +14,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from services.config import (
+    RULES_FILE,
     CHROMA_DIR,
     VALID_PROVIDERS,
     ConfigError,
@@ -43,6 +44,8 @@ from services.card_preview import (
     wrap_preview_document,
 )
 from services.deck_assembly import (
+    AUTOPILOT_MARKER,
+    UPGRADE_MARKER,
     extract_entries_from_text,
     format_export,
     group_by_section,
@@ -50,9 +53,10 @@ from services.deck_assembly import (
     rebuild_from_messages,
     total_cards,
 )
+from services.deck_composition import PACKAGE_LABELS_PT
 from services.deck_engine import build_autopilot_deck
 from services.deck_upgrade import build_upgrade_brief
-from services.decklist_parse import parse_decklist_text
+from services.decklist_parse import is_cut_section, normalize_pasted_text, parse_decklist_text
 from services.ligamagic_prices import clear_last_warning, fetch_ligamagic_brl, get_last_warning
 from services.mana_symbols import (
     MANA_SYMBOL_CSS,
@@ -67,12 +71,13 @@ from services.llm_engine import (
     extract_card_names_from_answer,
     extract_card_names_llm,
     generate_judge_ruling,
-    narrate_autopilot_deck,
+    introduce_autopilot_deck,
     rewrite_rules_query,
 )
 from services.providers import ProviderError, get_provider
-from services.scryfall_api import fetch_card_data, fetch_card_image_url, fetch_card_market_info
-from services.vector_db import VectorDBError, initialize_db, query_rules
+from services.rules_setup import effective_date
+from services.scryfall_api import fetch_card_data, fetch_card_image_url, fetch_card_market_info, prefetch_cards
+from services.vector_db import JUDGE_RULES, VectorDBError, initialize_db, query_rules
 
 # Convenção da comunidade MTG: cartas citadas entre [[colchetes duplos]].
 CARD_MENTION_PATTERN = re.compile(r"\[\[([^\[\]]+)\]\]")
@@ -173,18 +178,17 @@ def cached_card_image_url(name: str) -> str | None:
 
 
 @st.cache_data(ttl=60 * 60 * 12, show_spinner=False)
-def cached_card_brl(name: str) -> float | None:
-    """Preço BRL (LigaMagic preferencial; estimado só se faltar); básicos = 0."""
+def cached_card_brl(name: str) -> tuple[float | None, str | None]:
+    """Preço em R$ e origem (LigaMagic; estimado só se faltar); básicos = 0."""
     cleaned = (name or "").strip()
     if not cleaned:
-        return None
+        return None, None
     if cleaned in _BASIC_PRICE_ZERO:
-        return 0.0
+        return 0.0, None
     liga = fetch_ligamagic_brl(cleaned)
     info = fetch_card_market_info(cleaned)
     usd = info.get("usd") if info else None
-    brl, _source = resolve_brl_price(ligamagic_brl=liga, usd=usd)
-    return brl
+    return resolve_brl_price(ligamagic_brl=liga, usd=usd)
 
 
 def _render_priced_rows(
@@ -211,7 +215,10 @@ def _render_priced_rows(
 
 
 def _priced_deck_rows(cards: list[tuple[int, str]] | list[dict]) -> tuple[list[dict], float, int]:
-    """Monta linhas {qty,name,image_url,brl,line_brl} + total + qtd sem preço."""
+    """Monta linhas {qty,name,image_url,brl,line_brl,estimated} + total + sem preço."""
+    prefetch_cards(
+        [c.get("name") or "" if isinstance(c, dict) else str(c[1]) for c in cards]
+    )
     rows: list[dict] = []
     total = 0.0
     missing = 0
@@ -223,7 +230,7 @@ def _priced_deck_rows(cards: list[tuple[int, str]] | list[dict]) -> tuple[list[d
             qty, name = int(item[0]), str(item[1]).strip()
         if not name or qty < 1:
             continue
-        unit = cached_card_brl(name)
+        unit, source = cached_card_brl(name)
         if unit is None:
             missing += 1
             line = None
@@ -237,6 +244,7 @@ def _priced_deck_rows(cards: list[tuple[int, str]] | list[dict]) -> tuple[list[d
                 "image_url": cached_card_image_url(name),
                 "brl": unit,
                 "line_brl": line,
+                "estimated": source == "estimated",
             }
         )
     return rows, round(total, 2), missing
@@ -474,6 +482,12 @@ def _render_conversation_sidebar(conv_mode: str, prefix: str) -> None:
                 st.rerun()
 
 
+def _estimated_caption(rows: list[dict]) -> None:
+    estimated = sum(1 for row in rows if row["estimated"])
+    if estimated:
+        st.caption(f"{estimated} preço(s) estimado(s): a LigaMagic não informou.")
+
+
 def _persist_messages(prefix: str, conv_mode: str, messages: list[dict]) -> None:
     id_key = f"{prefix}_conversation_id"
     conv_id = st.session_state.get(id_key)
@@ -552,6 +566,7 @@ def render_assembled_deck_sidebar(assembled: list[dict]) -> None:
         st.markdown(f"**Total do deck: {format_brl_label(total_brl)}**")
         if missing:
             st.caption(f"{missing} carta(s) sem preço em R$.")
+        _estimated_caption(rows)
 
 
 def _slim_card_for_storage(card: dict) -> dict:
@@ -779,8 +794,9 @@ def render_assistant_message(content: str, *, message_key: str) -> None:
             priced_blocks.append(
                 (block.title, rows, section_total, section_missing)
             )
-            deck_total += section_total
-            deck_missing += section_missing
+            if not is_cut_section(block.title):
+                deck_total += section_total
+                deck_missing += section_missing
 
     for title, rows, section_total, section_missing in priced_blocks:
         section_qty = sum(int(r["qty"]) for r in rows)
@@ -790,11 +806,19 @@ def render_assistant_message(content: str, *, message_key: str) -> None:
         ):
             _render_priced_rows(rows)
 
-    st.markdown(f"**Total do deck: {format_brl_label(round(deck_total, 2))}**")
+    st.markdown(f"**Total desta lista: {format_brl_label(round(deck_total, 2))}**")
     if deck_missing:
         st.caption(
             f"{deck_missing} carta(s) sem preço em R$ (não entram no total)."
         )
+    _estimated_caption(
+        [
+            row
+            for title, rows, _total, _missing in priced_blocks
+            if not is_cut_section(title)
+            for row in rows
+        ]
+    )
 
     if parsed.prose_after:
         _render_chat_markdown(parsed.prose_after)
@@ -844,6 +868,10 @@ def run_judge_mode(provider, settings) -> None:
     except (VectorDBError, ProviderError, ConfigError) as exc:
         st.error(str(exc))
         st.stop()
+
+    if RULES_FILE.exists():
+        date = effective_date(RULES_FILE.read_text(encoding="utf-8"))
+        st.caption(f"Comprehensive Rules em vigor desde: {date or 'data não encontrada'}.")
 
     if (
         st.session_state.pop("_hydrate_cards", False)
@@ -897,7 +925,7 @@ def run_judge_mode(provider, settings) -> None:
                 provider, question, history, cards, warnings=aux_warnings
             )
             rules_context = query_rules(
-                collection, provider.embed, search_query, n_results=8
+                collection, provider.embed, search_query, n_results=JUDGE_RULES
             )
     except VectorDBError as exc:
         st.error(str(exc))
@@ -933,99 +961,90 @@ def run_judge_mode(provider, settings) -> None:
 
 
 def _render_autopilot_panel(provider) -> None:
-    st.subheader("Geração rápida (autopilot)")
+    st.subheader("Geração rápida")
     st.caption(
-        "Motor Python: comandante → pool → identidade → budget LigaMagic (R$)/curva → lista. "
-        "Sem micro-confirmações dos Passos 1–6. A primeira geração pode demorar (consulta de preços)."
+        "Escolhe pela sinergia com o comandante e pela popularidade em Commander, dentro "
+        "das regras do bracket. O orçamento só limita: se passar, troca as cartas de pior "
+        "custo-benefício. Pode levar alguns minutos por causa da consulta de preços."
     )
     with st.form("autopilot_form"):
         commander = st.text_input("Comandante", placeholder="Niv-Mizzet, Parun")
         bracket = st.select_slider("Bracket", options=[1, 2, 3, 4, 5], value=3)
         budget = st.number_input(
-            "Orçamento máximo (R$ — LigaMagic)",
-            min_value=0.0,
-            value=800.0,
-            step=50.0,
+            "Orçamento máximo (R$)", min_value=0.0, value=800.0, step=50.0
         )
+        unlimited = st.checkbox("Sem limite de orçamento")
         submitted = st.form_submit_button("Gerar deck", type="primary")
 
     if not submitted:
         return
-
     if not commander.strip():
         st.warning("Informe o comandante.")
         return
 
-    clear_last_warning()
-    with st.spinner(
-        "Gerando deck (pool + preços LigaMagic em R$ — pode levar alguns minutos)..."
-    ):
-        result = build_autopilot_deck(commander.strip(), int(bracket), float(budget))
-
-    if not result.get("ok"):
-        st.error(result.get("error") or "Falha na geração.")
-        opt = result.get("optimized") or {}
-        if opt or result.get("priced_count") is not None:
-            st.caption(
-                f"Métricas: precificadas={result.get('priced_count', '?')} · "
-                f"magias={opt.get('spell_count', '?')}/{opt.get('spell_slots', '?')} · "
-                f"shortfall magias={opt.get('spell_shortfall', '?')} · "
-                f"terrenos={opt.get('land_count', '?')}"
-            )
+    limit = None if unlimited else float(budget)
+    with st.spinner("Buscando cartas, escolhendo e consultando preços..."):
+        result = build_autopilot_deck(commander.strip(), int(bracket), limit)
+    if not result["ok"]:
+        st.error(result["error"])
         return
 
-    warning = get_last_warning()
-    if warning:
-        st.warning(warning)
-    if result.get("warning"):
-        st.warning(result["warning"])
-
-    export = result["export"]
     commander_name = result["commander"]["name"]
-    total = result["optimized"].get("total_price", 0.0)
-    st.caption(
-        f"LigaMagic: R$ {float(result.get('total_brl', total)):.2f} · "
-        f"precificadas={result.get('priced_count', 0)} "
-        f"({result.get('priced_spells', 0)} magias) · "
-        f"magias={result.get('spell_count', 0)} · "
-        f"terrenos={result.get('land_count', 0)} · "
-        f"shortfall magias={result.get('spell_shortfall', 0)} · "
-        f"shortfall lands={result.get('land_shortfall', 0)}"
-    )
-
-    with st.spinner("Frase de apresentação..."):
-        answer = narrate_autopilot_deck(
+    with st.spinner("Escrevendo a apresentação..."):
+        intro = introduce_autopilot_deck(
             provider,
-            export,
+            result["export"],
             commander_name=commander_name,
             bracket=int(bracket),
-            total_price_brl=float(total),
+            themes=result["themes"],
         )
+    # Os avisos vão na mensagem: a página recarrega em seguida e apagaria um st.warning.
+    notes = "\n".join(f"- {note}" for note in result["notes"])
+    answer = "\n\n".join(part for part in (intro, notes, result["export"]) if part)
 
-    # Garante que a lista oficial exista na mensagem se o LLM falhar parcialmente.
-    if "# " not in answer and export:
-        answer = f"{answer.rstrip()}\n\n{export}"
-
-    st.session_state.deckbuilder_messages.append(
+    budget_label = "sem limite" if limit is None else f"até R$ {limit:.0f}"
+    st.session_state.deckbuilder_messages += [
         {
             "role": "user",
             "content": (
-                f"[Geração rápida] {commander_name} · Bracket {bracket} · "
-                f"budget R$ {budget:.0f}"
+                f"{AUTOPILOT_MARKER} {commander_name} · Bracket {bracket} · {budget_label}"
             ),
-        }
-    )
-    st.session_state.deckbuilder_messages.append(
-        {"role": "assistant", "content": answer}
-    )
+        },
+        {"role": "assistant", "content": answer},
+    ]
+    st.session_state.assembled_deck = []
     _ingest_assistant_deck_text(answer)
     _persist_messages("deck", CONV_DECK, st.session_state.deckbuilder_messages)
     st.rerun()
 
 
+def _upgrade_notes(analysis: dict, warning: str | None) -> list[str]:
+    """Resumo da auditoria que acompanha a resposta do assistente."""
+    notes = [
+        f"{analysis['total_cards']} cartas reconhecidas, "
+        f"{format_brl_label(analysis['total_brl'])} no total."
+    ]
+    if analysis["missing"]:
+        notes.append("Não encontradas no Scryfall: " + ", ".join(analysis["missing"]) + ".")
+    if analysis["unpriced"]:
+        notes.append("Sem preço, fora do total: " + ", ".join(analysis["unpriced"]) + ".")
+    if analysis["gaps"]:
+        notes.append(
+            "Abaixo do recomendado: "
+            + ", ".join(
+                f"{PACKAGE_LABELS_PT[g['package']]} (faltam {g['deficit']})"
+                for g in analysis["gaps"]
+            )
+            + "."
+        )
+    if warning:
+        notes.append(warning)
+    return notes
+
+
 def _render_upgrade_panel(provider) -> None:
     st.subheader("Melhorar lista")
-    st.caption("Cole uma decklist (`Nx Nome`). O Python audita gaps; o LLM sugere upgrades.")
+    st.caption("Cole a lista do Moxfield, Arena ou `Nx Nome`. O Python audita gaps; o LLM sugere upgrades.")
     with st.form("upgrade_form"):
         commander = st.text_input("Comandante (opcional)", key="upgrade_commander")
         bracket = st.select_slider(
@@ -1061,60 +1080,43 @@ def _render_upgrade_panel(provider) -> None:
             budget_note=budget_note.strip(),
         )
 
-    warning = get_last_warning()
-    if warning:
-        st.warning(warning)
-    st.caption(
-        f"Valor estimado LigaMagic: R$ {analysis.get('total_brl', 0):.2f}"
-        + (
-            f" · {len(analysis.get('unpriced') or [])} sem preço BRL"
-            if analysis.get("unpriced")
-            else ""
-        )
-    )
+    if not analysis["entries"]:
+        st.error("Nenhuma carta da lista foi reconhecida no Scryfall.")
+        return
 
+    pasted_list = normalize_pasted_text(pasted, analysis["names"])
     user_msg = (
-        f"Quero melhorar esta lista (Bracket {bracket}"
+        f"{UPGRADE_MARKER} (Bracket {bracket}"
         + (f", {budget_note}" if budget_note.strip() else "")
-        + ").\n\n"
-        + pasted.strip()
+        + f").\n\n{pasted_list}"
     )
     history_before = list(st.session_state.deckbuilder_messages)
-    st.session_state.deckbuilder_messages.append({"role": "user", "content": user_msg})
-    # Lista colada já entra na sidebar.
-    _ingest_assistant_deck_text(pasted)
 
     llm_input = (
         f"{brief}\n\n"
         "Com base na auditoria acima e na lista do jogador, inicie o Passo de upgrades "
-        "pelo pacote com maior déficit. Liste cortes e entradas no formato Nx Nome. "
-        "Orçamento e preços só em R$ (LigaMagic)."
+        "pelo pacote com maior déficit. Liste o que sai em `# Cortes` e o que entra em `# Entradas`, "
+        "no formato Nx Nome. Orçamento e preços só em R$."
     )
     with st.spinner("Consultando o Deckbuilder (upgrade)..."):
         try:
             answer = chat_deckbuilder_upgrade(provider, llm_input, history_before)
         except ProviderError as exc:
             st.error(str(exc))
-            st.session_state.deckbuilder_messages.pop()
             return
 
-    warning = get_last_warning()
-    if warning:
-        answer = f"_{warning}_\n\n{answer}"
+    notes = _upgrade_notes(analysis, get_last_warning())
+    answer = "\n".join(f"- {note}" for note in notes) + f"\n\n{answer}"
 
-    st.session_state.deckbuilder_messages.append(
-        {"role": "assistant", "content": answer}
-    )
+    st.session_state.deckbuilder_messages += [
+        {"role": "user", "content": user_msg},
+        {"role": "assistant", "content": answer},
+    ]
+    # A lista colada substitui o deck da lateral; cortes e entradas valem sobre ela.
+    st.session_state.assembled_deck = []
+    _ingest_assistant_deck_text(pasted_list)
     _ingest_assistant_deck_text(answer)
     _persist_messages("deck", CONV_DECK, st.session_state.deckbuilder_messages)
-
-    if analysis.get("gaps"):
-        st.info(
-            "Gaps detectados: "
-            + ", ".join(
-                f"{g['package']} (−{g['deficit']})" for g in analysis["gaps"][:6]
-            )
-        )
     st.rerun()
 
 
@@ -1183,7 +1185,7 @@ def run_deckbuilder_mode(provider) -> None:
                     answer = chat_deckbuilder(provider, user_input, history_before)
             warning = get_last_warning()
             if warning:
-                st.caption(warning)
+                answer = f"{answer}\n\n_{warning}_"
             render_assistant_message(
                 answer, message_key=f"d_new_{len(st.session_state.deckbuilder_messages)}"
             )

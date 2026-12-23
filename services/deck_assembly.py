@@ -7,7 +7,15 @@ from __future__ import annotations
 
 from collections import OrderedDict
 
-from services.decklist_parse import parse_card_line, parse_decklist_text
+from services.decklist_parse import (
+    is_cut_section,
+    parse_card_line,
+    parse_decklist_text,
+)
+
+# Mensagens do usuário que começam um deck novo na mesma conversa.
+AUTOPILOT_MARKER = "[Geração rápida]"
+UPGRADE_MARKER = "Quero melhorar esta lista"
 
 
 def extract_entries_from_text(text: str) -> list[tuple[str, int, str]]:
@@ -29,6 +37,14 @@ def extract_entries_from_text(text: str) -> list[tuple[str, int, str]]:
     return entries
 
 
+_BASICS = frozenset({"plains", "island", "swamp", "mountain", "forest", "wastes"})
+
+
+def _key(name: str) -> str:
+    """Cartas de duas faces são citadas pelo nome inteiro ou só pela frente."""
+    return name.split(" // ")[0].strip().lower()
+
+
 def merge_entries(
     current: list[dict],
     new_entries: list[tuple[str, int, str]],
@@ -36,13 +52,14 @@ def merge_entries(
     """Mescla entradas novas na lista acumulada.
 
     Mesmo nome (case-insensitive): mantém qty máxima e seção mais recente.
+    Entradas em seções de corte ("# Cortes") saem da lista.
     """
     by_key: OrderedDict[str, dict] = OrderedDict()
     for item in current or []:
         name = (item.get("name") or "").strip()
         if not name:
             continue
-        key = name.lower()
+        key = _key(name)
         by_key[key] = {
             "name": name,
             "qty": int(item.get("qty") or 1),
@@ -53,8 +70,18 @@ def merge_entries(
         name = (name or "").strip()
         if not name or qty < 1:
             continue
-        key = name.lower()
+        key = _key(name)
         section = (section or "Outros").strip() or "Outros"
+        if is_cut_section(section):
+            if key in by_key:
+                by_key[key]["qty"] -= int(qty)
+                if by_key[key]["qty"] < 1:
+                    del by_key[key]
+            continue
+        if key in by_key and key in _BASICS and section.lower().startswith("entra"):
+            # "# Entradas" com básico soma: "2x Island" são duas a mais.
+            by_key[key]["qty"] += int(qty)
+            continue
         if key in by_key:
             prev = by_key[key]
             by_key[key] = {
@@ -69,9 +96,18 @@ def merge_entries(
 
 
 def rebuild_from_messages(messages: list[dict]) -> list[dict]:
-    """Reconstrói a lista a partir de todas as mensagens do assistente."""
+    """Reconstrói a lista a partir da conversa.
+
+    Geração rápida e lista colada começam um deck novo; o resto acumula.
+    """
     assembled: list[dict] = []
     for msg in messages or []:
+        text = str(msg.get("content") or "")
+        if msg.get("role") == "user":
+            if text.startswith(AUTOPILOT_MARKER):
+                assembled = []
+            elif text.startswith(UPGRADE_MARKER):
+                assembled = merge_entries([], extract_entries_from_text(text))
         if msg.get("role") != "assistant":
             continue
         content = msg.get("content") or ""

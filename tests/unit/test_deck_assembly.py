@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from services.deck_assembly import (
+    AUTOPILOT_MARKER,
+    UPGRADE_MARKER,
     extract_entries_from_text,
     format_export,
     merge_entries,
@@ -54,3 +56,31 @@ def test_rebuild_from_assistant_messages_only():
     assert "1x Sol Ring" in export
     assert "# Draw" in export
     assert "1x Rhystic Study" in export
+
+
+def test_cuts_leave_the_list():
+    deck = [
+        {"name": "Fire // Ice", "qty": 1, "section": "Deck"},
+        {"name": "Island", "qty": 14, "section": "Deck"},
+        {"name": "Sol Ring", "qty": 1, "section": "Deck"},
+    ]
+    answer = "# Cortes\n1x Fire\n2x Island\n\n# Entradas\n1x Counterspell\n1x Island"
+    merged = merge_entries(deck, extract_entries_from_text(answer))
+    assert {c["name"]: c["qty"] for c in merged} == {
+        "Island": 13, "Sol Ring": 1, "Counterspell": 1,
+    }
+
+
+def test_rebuild_starts_over_on_a_new_deck():
+    messages = [
+        {"role": "user", "content": f"{AUTOPILOT_MARKER} A"},
+        {"role": "assistant", "content": "# Ramp\n1x Sol Ring"},
+        {"role": "user", "content": f"{AUTOPILOT_MARKER} B"},
+        {"role": "assistant", "content": "# Ramp\n1x Mind Stone"},
+    ]
+    assert [c["name"] for c in rebuild_from_messages(messages)] == ["Mind Stone"]
+    messages += [
+        {"role": "user", "content": f"{UPGRADE_MARKER} (Bracket 3).\n\n# Deck\n1x Opt\n1x Shock"},
+        {"role": "assistant", "content": "# Cortes\n1x Shock"},
+    ]
+    assert [c["name"] for c in rebuild_from_messages(messages)] == ["Opt"]
