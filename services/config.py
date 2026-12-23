@@ -40,6 +40,8 @@ def _resolve_chroma_dir() -> Path:
 
 
 CHROMA_DIR = _resolve_chroma_dir()
+# Ao lado do Chroma pelo mesmo motivo: caminho sem acentos no Windows.
+DICTATION_DIR = CHROMA_DIR.parent / "dictation"
 
 load_dotenv(PROJECT_ROOT / ".env")
 
