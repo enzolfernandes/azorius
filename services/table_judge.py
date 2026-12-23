@@ -35,6 +35,11 @@ def make_answer(provider: AIProvider, collection: Any) -> Answer:
             else:
                 missing.append(name)
         found = list(cards.values())
+        warnings += [
+            f"Não consegui conferir as notas oficiais de {c['name']}."
+            for c in found
+            if c["rulings"] is None
+        ]
 
         query = rewrite_rules_query(provider, question, history, found, warnings=warnings)
         rules = query_rules(collection, provider.embed, query, n_results=JUDGE_RULES)

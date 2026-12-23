@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from services import ligamagic_prices, scryfall_api
+from services import deck_engine, ligamagic_prices, scryfall_api
 
 
 def reply(status=200, payload=None, text=""):
@@ -127,3 +127,33 @@ def test_ligamagic_price_is_cached(ligamagic):
 def test_loose_price_on_the_page_is_not_taken_as_the_card_price(ligamagic):
     ligamagic(reply(text="<p>Frete a partir de R$ 9,90</p>"))
     assert ligamagic_prices.fetch_ligamagic_brl("Opt") is None
+
+
+def test_official_notes_are_dated_cached_and_tell_failure_from_none(scryfall, monkeypatch):
+    monkeypatch.setattr(scryfall_api, "_rulings_cache", {})
+    scryfall.replies = [
+        reply(payload={"data": [
+            {"name": "Opt", "rulings_uri": "https://r/opt"}, {"name": "Shock"},
+        ]}),
+        reply(500),
+        reply(payload={"data": [
+            {"source": "wotc", "published_at": "2020-01-01", "comment": "Official."},
+            {"source": "scryfall", "published_at": "2021-01-01", "comment": "Site note."},
+        ]}),
+    ]
+    first = deck_engine.lookup_card_rulings(["Opt", "Shock"])
+    assert [c["rulings"] for c in first["cards"]] == [None, []]
+    for _ in range(2):
+        assert scryfall_api.fetch_card_rulings("Opt")["rulings"] == ["(2020-01-01) Official."]
+    assert len(scryfall.calls) == 3
+
+
+def test_notes_lookup_has_a_ceiling(monkeypatch):
+    monkeypatch.setattr(deck_engine, "prefetch_cards", lambda names: None)
+    monkeypatch.setattr(
+        deck_engine, "fetch_card_rulings", lambda name: {"name": name, "rulings": []}
+    )
+    names = [f"Card {i}" for i in range(deck_engine.MAX_RULINGS_CARDS + 2)]
+    result = deck_engine.lookup_card_rulings([*names, names[0]])
+    assert len(result["cards"]) == deck_engine.MAX_RULINGS_CARDS
+    assert result["skipped"] == names[-2:]

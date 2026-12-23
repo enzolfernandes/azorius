@@ -21,7 +21,12 @@ from services.deck_engine import price_source
 from services.decklist_parse import parse_pasted_decklist
 from services.ligamagic_prices import fetch_ligamagic_brl
 from services.prices import resolve_brl_price
-from services.scryfall_api import fetch_card_market_info, fetch_commander, prefetch_cards
+from services.scryfall_api import (
+    fetch_card_market_info,
+    fetch_card_rulings,
+    fetch_commander,
+    prefetch_cards,
+)
 
 
 _SOURCE_NOTE = {
@@ -119,6 +124,13 @@ def build_upgrade_brief(
         lines.append(
             f"Comandante: {commander['name']} | CI: {','.join(commander.get('color_identity') or []) or 'C'}"
         )
+        for name in commander["name"].split(" + "):
+            notes = (fetch_card_rulings(name) or {}).get("rulings")
+            if notes is None:
+                lines.append(f"Notas oficiais de {name}: a busca falhou, não conferidas.")
+            elif notes:
+                lines.append(f"Notas oficiais de {name}:")
+                lines += [f"- {note}" for note in notes]
     elif commander_name:
         lines.append(f"Comandante informado (não resolvido): {commander_name}")
     if bracket:
