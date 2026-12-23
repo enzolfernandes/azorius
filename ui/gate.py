@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import html
 import secrets
+from base64 import b64encode
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from anyio import to_thread
@@ -125,20 +127,32 @@ def _sign_out(request: Request) -> Response:
 
 # Tela de entrada -------------------------------------------------------------
 
+_ICON = b64encode(Path(__file__).with_name("icon.png").read_bytes()).decode()
+
+# Sem JavaScript: o alternador são dois botões de rádio, e o CSS mostra só o
+# formulário do que estiver marcado.
 _ENTRY_CSS = """
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.45 var(--font),system-ui,sans-serif}
-header{background:var(--bar);color:var(--on-bar);font-weight:800;font-size:20px;line-height:1.1;padding:17px max(16px,calc(50vw - 394px))}
-main{max-width:820px;margin:auto;padding:28px 16px 48px;display:grid;gap:36px}
-h1{font:700 26px/1.15 var(--title-font),system-ui,sans-serif;margin:0 0 4px}
-p{margin:0 0 16px;color:var(--muted)}
-label{display:block;font-weight:600;margin:0 0 14px}
-input{display:block;width:100%;margin-top:5px;padding:12px 13px;font:inherit;font-weight:400;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;grid-template-rows:auto 1fr;background:var(--bg);color:var(--ink);font:16.5px/1.45 var(--font),system-ui,sans-serif}
+header{display:grid;place-content:center;justify-items:center;gap:12px;padding:36px 16px 30px;background:var(--bar);color:var(--on-bar)}
+header::before{content:"";width:var(--size,104px);aspect-ratio:64/57;background:currentColor;-webkit-mask:var(--mark) center/contain no-repeat;mask:var(--mark) center/contain no-repeat}
+h1{font:800 32px/1.1 var(--title-font),system-ui,sans-serif;margin:0}
+main{width:100%;max-width:432px;margin:0 auto;padding:28px 16px 48px}
+fieldset{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 0 24px;padding:4px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+legend,fieldset input{position:absolute;opacity:0;pointer-events:none}
+fieldset label{display:grid;place-items:center;min-height:46px;padding:0 6px;border-radius:10px;font-weight:600;color:var(--muted);cursor:pointer}
+fieldset :checked+label{background:var(--accent);color:var(--on-accent)}
+fieldset :focus-visible+label{outline:3px solid var(--link);outline-offset:2px}
+body:has(#convidado:checked) .admin,body:has(#administrador:checked) .guest{display:none}
+p{margin:0 0 18px;color:var(--muted)}
+form label{display:block;font-weight:600;margin:0 0 16px}
+form input{display:block;width:100%;margin-top:5px;padding:12px 13px;font:inherit;font-weight:400;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px}
+form input::placeholder{color:var(--muted);opacity:1}
 input[name=codigo]{text-transform:uppercase;letter-spacing:.12em}
-input:focus-visible,button:focus-visible{outline:3px solid var(--link);outline-offset:1px}
-button{width:100%;padding:13px;font:inherit;font-weight:700;color:var(--on-accent);background:var(--accent);border:0;border-radius:10px;cursor:pointer}
+form input:focus-visible,button:focus-visible{outline:3px solid var(--link);outline-offset:1px}
+button{width:100%;margin-top:4px;padding:13px;font:inherit;font-weight:700;color:var(--on-accent);background:var(--accent);border:0;border-radius:10px;cursor:pointer}
 [role=alert]{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--link);border-radius:8px;padding:10px 12px}
-@media(min-width:700px){main{grid-template-columns:1fr 1fr;gap:56px;padding-top:56px}}
+@media(min-width:900px){body{grid-template:none/1fr 1fr}header{--size:min(300px,24vw);gap:26px}h1{font-size:52px}main{align-self:center}}
 """
 
 
@@ -157,21 +171,27 @@ def _entry_page(
     code = html.escape(code[:CODE_LENGTH].upper())
     name = html.escape(name[:MAX_NAME_CHARS])
     user = html.escape(user[:MAX_FIELD_CHARS])
+    as_admin = bool(login_error)
     look = skins.colors_css(*skins.resolve(*load_appearance()))
     page = f"""<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Azorius</title><style>{look}{_ENTRY_CSS}</style></head>
-<body><header>Azorius</header><main>
-<form method="post" action="{GUEST_PATH}">
-<h1>Entrar como convidado</h1><p>Para o juiz de mesa, com o código da sala.</p>{_alert(guest_error)}
+<title>Azorius</title><link rel="icon" type="image/png" href="data:image/png;base64,{_ICON}">
+<style>{look}{_ENTRY_CSS}</style></head>
+<body><header><h1>Azorius</h1></header><main>
+<fieldset><legend>Entrar como</legend>
+<input type="radio" name="papel" id="convidado"{"" if as_admin else " checked"}><label for="convidado">Convidado</label>
+<input type="radio" name="papel" id="administrador"{" checked" if as_admin else ""}><label for="administrador">Administrador</label>
+</fieldset>
+<form class="guest" method="post" action="{GUEST_PATH}">
+<p>Para o juiz de mesa, com o código da sala.</p>{_alert(guest_error)}
 <label>Código da sala<input name="codigo" value="{code}" maxlength="{CODE_LENGTH}" required
  placeholder="4 letras" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
 <label>Seu nome<input name="nome" value="{name}" maxlength="{MAX_NAME_CHARS}" required
  autocomplete="given-name"></label>
 <button>Entrar na mesa</button></form>
-<form method="post" action="{LOGIN_PATH}">
-<h1>Entrar com senha</h1><p>Para o dono: juiz, decks e ajustes.</p>{_alert(login_error)}
+<form class="admin" method="post" action="{LOGIN_PATH}">
+<p>Para o app todo, com login e senha.</p>{_alert(login_error)}
 <label>Login<input name="login" value="{user}" maxlength="{MAX_FIELD_CHARS}" required
  autocomplete="username" autocapitalize="none" spellcheck="false"></label>
 <label>Senha<input name="senha" type="password" maxlength="{MAX_FIELD_CHARS}" required

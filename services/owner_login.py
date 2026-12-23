@@ -122,7 +122,7 @@ class OwnerLogin:
         attempt = (self._clock(), address)
         with self._lock:
             if not self._data:
-                raise LoginError("O dono ainda não definiu uma senha no computador.")
+                raise LoginError("O administrador ainda não definiu uma senha no computador.")
             recent = self._clock() - ATTEMPT_WINDOW
             self._failures = [f for f in self._failures if f[0] > recent]
             mine = sum(who == address for _, who in self._failures)

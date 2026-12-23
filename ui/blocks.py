@@ -74,10 +74,16 @@ def question(text: str) -> str:
     return f'<div class="az-question">{replace_mana_symbols_escaped(text)}</div>'
 
 
+def _verdict(word: str, sentence: str, strip: str, ids: Iterator[str]) -> str:
+    big = f"<b>{word}.</b>" if word else ""
+    phrase = f"<p>{linkify_inline(sentence, [], {}, ids)}</p>" if sentence else ""
+    return f'<div class="az-verdict"><div class="az-verdict-top">{big}{phrase}</div>{strip}</div>'
+
+
 def judge_answer(
     answer: str, cards: list[dict], rules: dict[str, str], ids: Iterator[str]
 ) -> str:
-    """Resposta do juiz: veredito em destaque, cartas citadas e explicação."""
+    """Resposta do juiz: veredito e cartas à vista; a explicação abre no toque."""
     word, sentence, rest = split_verdict(answer)
     strip = "".join(
         card_html(
@@ -90,13 +96,21 @@ def judge_answer(
         for c in [c for c in cards if c.get("image_url")][:STRIP_CARDS]
     )
     strip = f'<div class="az-strip">{strip}</div>' if strip else ""
-    top = ""
-    if word or sentence:
-        big = f"<b>{word}.</b>" if word else ""
-        phrase = f"<p>{linkify_inline(sentence, [], {}, ids)}</p>" if sentence else ""
-        top = f'<div class="az-verdict"><div class="az-verdict-top">{big}{phrase}</div>{strip}</div>'
-        strip = ""
-    return top + strip + linkify_known_cards(rest, cards, rules, ids)
+    if not (word or sentence):
+        return strip + linkify_known_cards(rest, cards, rules, ids)
+    top = _verdict(word, sentence, strip, ids)
+    if not rest:
+        return top
+    body = linkify_known_cards(rest, cards, rules, ids)
+    return f'{top}<details class="az-more"><summary>Explicação</summary>{body}</details>'
+
+
+def judge_draft(answer: str, ids: Iterator[str]) -> str:
+    """Resposta ainda sendo escrita; pronta a frase principal, mostra só ela."""
+    word, sentence, rest = split_verdict(answer)
+    if sentence and rest:
+        return _verdict(word, sentence, "", ids)
+    return linkify_known_cards(without_opening(answer), [], {}, ids)
 
 
 def reply(body: str) -> str:

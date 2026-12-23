@@ -49,6 +49,21 @@ def test_known_cards_and_rules_open_on_tap(sample_rules_text):
     assert "a 999.9." in out
 
 
+def test_long_explanation_starts_closed():
+    answer = blocks.judge_answer("Planinauta, não. Segue bloqueado. Ele não causa dano.", [], {}, popover_ids("t"))
+    top, closed = answer.split('<details class="az-more">')
+    assert "Segue bloqueado." in top and "Ele não causa dano." in closed
+    # Sem frase principal não há o que deixar à vista; sem resto, nada a fechar.
+    for text in ("## Resposta\nTexto.", "Sim. Você compra."):
+        assert "<details" not in blocks.judge_answer(text, [], {}, popover_ids("t"))
+
+
+def test_draft_shows_only_the_verdict_once_it_is_ready():
+    draft = [blocks.judge_draft(t, popover_ids("t")) for t in ("Planinauta, não. Segue", "Planinauta, não. Segue assim. Ele não")]
+    assert "az-verdict" not in draft[0] and "Segue" in draft[0]
+    assert "Segue assim." in draft[1] and "Ele não" not in draft[1]
+
+
 def test_text_from_outside_is_escaped():
     evil = "<img src=x onerror=alert(1)>"
     ids = popover_ids("t")
