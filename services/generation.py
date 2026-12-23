@@ -106,11 +106,24 @@ def start(
             conversation.messages = list(opening)
             save_conversation(conversation)
         update_conversation(conversation_id, ask)
-        generation = _running[conversation_id] = Generation(conversation_id)
+        _launch(conversation_id, work)
+    return True
+
+
+def complete(conversation_id: str, work: Work) -> bool:
+    """Completa uma conversa já respondida, sem pergunta nova."""
+    with _lock:
+        if conversation_id in _running or not exists(conversation_id):
+            return False
+        _launch(conversation_id, work)
+    return True
+
+
+def _launch(conversation_id: str, work: Work) -> None:
+    generation = _running[conversation_id] = Generation(conversation_id)
     threading.Thread(
         target=_run, args=(generation, work), name=f"resposta-{conversation_id}", daemon=True
     ).start()
-    return True
 
 
 def _run(generation: Generation, work: Work) -> None:

@@ -151,6 +151,23 @@ def judge(provider: AIProvider, collection: Any) -> Work:
     return work
 
 
+MAX_RECOVERED_CARDS = 40
+
+
+def recover_cards(provider: AIProvider) -> Work:
+    """Refaz o histórico de cartas de uma conversa antiga, salva sem ele."""
+
+    def work(progress: Generation, conversation: Conversation) -> None:
+        progress.step("Procurando as cartas da conversa...")
+        text = "\n\n".join(str(m.get("content") or "") for m in conversation.messages)
+        names = mentioned_cards(text) + extract_card_names_from_answer(provider, text)
+        unique = list({name.lower(): name for name in reversed(names)}.values())[::-1]
+        cards, _ = _find_cards(unique[:MAX_RECOVERED_CARDS], text[:500])
+        progress.save(lambda c: setattr(c, "card_history", [slim_card(card) for card in cards]))
+
+    return work
+
+
 # Decks -----------------------------------------------------------------------
 
 

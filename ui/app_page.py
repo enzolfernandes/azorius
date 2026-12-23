@@ -33,11 +33,11 @@ from services.config import (
 from services.conversations import (
     MODE_DECKBUILDER as CONV_DECK,
     MODE_JUDGE as CONV_JUDGE,
+    MODE_TABLE as CONV_TABLE,
     Conversation,
     load_conversation,
     new_id,
     unanswered,
-    update_conversation,
 )
 from services.bracket_change import SWAP_LINE
 from services.card_preview import linkify_known_cards, popover_ids
@@ -52,12 +52,13 @@ from services.decklist_parse import is_cut_section, parse_decklist_text
 from services.ligamagic_prices import fetch_ligamagic_brl
 from services.prices import resolve_brl_price
 from services.mana_symbols import MANA_SYMBOL_CSS
-from services.llm_engine import DECKBUILDER_BOOTSTRAP_MESSAGE, extract_card_names_from_answer
+from services.llm_engine import DECKBUILDER_BOOTSTRAP_MESSAGE
 from services.providers import ProviderError, get_provider
-from services.scryfall_api import fetch_card_data, fetch_card_image_url, fetch_card_market_info, prefetch_cards
+from services.scryfall_api import fetch_card_image_url, fetch_card_market_info, prefetch_cards
+from services.table_history import conversation_of
 from services.table_judge import CARD_MENTION
 from services.vector_db import VectorDBError, initialize_db
-from ui import access_panel, blocks, conversation_list, skins, speech, table_panel, table_room, visitors, voice
+from ui import access_panel, background, blocks, conversation_list, skins, speech, table_panel, table_room, visitors, voice
 from ui.rules import official_rules
 
 MODE_JUDGE = "Modo Juiz"
@@ -78,6 +79,10 @@ PROVIDER_LABELS = {"gemini": "Google Gemini", "openai": "OpenAI", "claude": "Cla
 _BASIC_PRICE_ZERO = frozenset(
     {"Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes"}
 )
+
+# Campos dos Decks: o que foi preenchido volta igual depois de uma visita a outra aba.
+# Fora de `st.form`, que só entregaria os valores ao enviar; mudar um campo não redesenha a tela.
+_KEEP = {"persist_state": "session", "on_change": "ignore"}
 
 st.set_page_config(page_title="Azorius", page_icon=Path(__file__).with_name("icon.png"), layout="wide")
 
@@ -108,10 +113,11 @@ def _ensure_session_defaults() -> None:
         "deckbuilder_messages": [],
         "card_history": [],
         "assembled_deck": [],
-        "deck_submode": FLOW_CREATE,
-        "deck_pane": PANE_CHAT,
         "judge_conversation_id": None,
         "deck_conversation_id": None,
+        "table_conversation_id": None,
+        "deck_submode": FLOW_CREATE,
+        "deck_pane": PANE_CHAT,
     }.items():
         state.setdefault(key, value)
     # Valor de um widget só pode mudar antes de ele ser desenhado.
@@ -306,9 +312,6 @@ def run_settings() -> None:
             st.caption(f"Regras oficiais em vigor desde {_rules_date_label(date)}.")
 
 
-_WITH_HISTORY = (MODE_JUDGE, MODE_DECKBUILDER)
-
-
 def render_topbar() -> str:
     """Menu sempre visível. Devolve a tela escolhida."""
     with st.container(
@@ -317,8 +320,7 @@ def render_topbar() -> str:
         vertical_alignment="center",
         horizontal_alignment="distribute",
     ):
-        has_history = st.session_state.app_ready and st.session_state.app_mode in _WITH_HISTORY
-        menu = conversation_list.MENU_BUTTON if has_history else ""
+        menu = conversation_list.MENU_BUTTON if st.session_state.app_ready else ""
         st.html(f'<div class="az-left">{menu}<div class="az-brand">Azorius</div></div>')
         return st.segmented_control(
             "Ir para",
@@ -412,13 +414,31 @@ def _ask(prefix: str, question: str, work: generation.Work, request: dict | None
         st.toast("Esta conversa já espera uma resposta.", icon="⏳")
 
 
+_TABS = {CONV_JUDGE: MODE_JUDGE, CONV_DECK: MODE_DECKBUILDER, CONV_TABLE: MODE_TABLE}
+
+
+def _open_saved(conversation: Conversation) -> None:
+    """Abre uma conversa do histórico na aba dela."""
+    state = st.session_state
+    if conversation.mode == CONV_TABLE:
+        state.table_conversation_id = conversation.id
+    else:
+        prefix = "judge" if conversation.mode == CONV_JUDGE else "deck"
+        _open_conversation(prefix, conversation.id)
+    state._next_app_mode = _TABS[conversation.mode]
+
+
+def _close_saved_table() -> None:
+    st.session_state.table_conversation_id = None
+
+
 def render_conversations(conv_mode: str, prefix: str):
     """Gaveta de conversas e botões do topo. Devolve o lugar das cartas consultadas."""
     state = st.session_state
     conversation_list.render(
         conv_mode,
         state.get(f"{prefix}_conversation_id"),
-        partial(_open_conversation, prefix),
+        _open_saved,
         partial(_reset_conversation, prefix),
     )
     with st.container(horizontal=True, key="az-acoes"):
@@ -481,37 +501,6 @@ def render_deck(sections: list[tuple[str, list[dict]]], assembled: list[dict]) -
     estimated = blocks.estimate_note(rows)
     if estimated:
         st.caption(estimated)
-
-
-def hydrate_card_history_from_messages(provider, messages: list[dict]) -> list[dict]:
-    """Reconstrói histórico de cartas a partir do texto (conversas antigas)."""
-    names: list[str] = []
-    for msg in messages:
-        content = msg.get("content") or ""
-        names.extend(answers.mentioned_cards(content))
-    blob = "\n\n".join(
-        str(m.get("content") or "") for m in messages if m.get("content")
-    )
-    if blob.strip():
-        try:
-            names.extend(extract_card_names_from_answer(provider, blob))
-        except ProviderError:
-            pass
-    # Dedup preservando ordem
-    unique: list[str] = []
-    seen: set[str] = set()
-    for name in names:
-        key = name.lower()
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append(name)
-    resolved: list[dict] = []
-    for name in unique[:40]:
-        card = fetch_card_data(name, question=blob[:500] or name)
-        if card:
-            resolved.append(answers.slim_card(card))
-    return resolved
 
 
 def resolve_provider():
@@ -735,9 +724,10 @@ def _render_judge_history(history_spot) -> None:
 
 
 def run_judge_mode(provider, settings) -> None:
+    state = st.session_state
     running = _sync_conversation("judge")
     history_spot = render_conversations(CONV_JUDGE, "judge")
-    messages = st.session_state.judge_messages
+    messages = state.judge_messages
 
     try:
         collection = get_collection(settings.llm_provider, settings.api_key)
@@ -746,18 +736,13 @@ def run_judge_mode(provider, settings) -> None:
         st.stop()
 
     if (
-        st.session_state.pop("_hydrate_cards", False)
+        state.pop("_hydrate_cards", False)
         and not running
         and any(m["role"] == "assistant" for m in messages)
-        and not st.session_state.card_history
+        and not state.card_history
     ):
-        with st.spinner("Procurando as cartas da conversa..."):
-            cards = hydrate_card_history_from_messages(provider, messages)
-            st.session_state.card_history = cards
-            update_conversation(
-                st.session_state.judge_conversation_id,
-                lambda saved: setattr(saved, "card_history", cards),
-            )
+        generation.complete(state.judge_conversation_id, answers.recover_cards(provider))
+        running = generation.running(state.judge_conversation_id)
 
     def ask(question: str) -> None:
         _ask("judge", question, answers.judge(provider, collection))
@@ -826,7 +811,7 @@ def _submit_upgrade(provider) -> None:
     _ask_deck(provider, question, request)
 
 
-def _submit_bracket(provider, current: str) -> None:
+def _submit_bracket(provider, current: str, asks_commander: bool) -> None:
     """`current` é o deck da conversa; vazio, vale a lista colada."""
     state = st.session_state
     pasted = "" if current else state.upgrade_paste
@@ -836,7 +821,7 @@ def _submit_bracket(provider, current: str) -> None:
     request = {
         "flow": answers.FLOW_BRACKET,
         "target": int(state.bracket_target),
-        "commander": (state.get("upgrade_commander") or "").strip(),
+        "commander": state.upgrade_commander.strip() if asks_commander else "",
         "pasted": pasted,
         "current": current,
         "budget": _budget("bracket"),
@@ -856,15 +841,31 @@ def _render_autopilot_panel(provider, *, busy: bool) -> None:
         "Escolhe pela sinergia com o comandante e pela popularidade em Commander, dentro "
         "das regras do bracket. Pode levar alguns minutos por causa dos preços."
     )
-    with st.form("autopilot_form"):
-        st.text_input("Comandante", placeholder="Niv-Mizzet, Parun", key="quick_commander")
-        st.select_slider("Bracket", options=[1, 2, 3, 4, 5], value=3, key="quick_bracket")
+    with st.container(border=True):
+        st.text_input(
+            "Comandante",
+            placeholder="Niv-Mizzet, Parun",
+            key="quick_commander",
+            **_KEEP,
+        )
+        st.select_slider(
+            "Bracket",
+            options=[1, 2, 3, 4, 5],
+            value=3,
+            key="quick_bracket",
+            **_KEEP,
+        )
         st.number_input(
             "Orçamento máximo (R$)",
-            min_value=0.0, value=800.0, step=50.0, format="%.0f", key="quick_budget",
+            min_value=0.0,
+            value=800.0,
+            step=50.0,
+            format="%.0f",
+            key="quick_budget",
+            **_KEEP,
         )
-        st.checkbox("Sem limite de orçamento", key="quick_unlimited")
-        st.form_submit_button(
+        st.checkbox("Sem limite de orçamento", key="quick_unlimited", **_KEEP)
+        st.button(
             "Gerar deck",
             type="primary",
             disabled=busy,
@@ -874,23 +875,35 @@ def _render_autopilot_panel(provider, *, busy: bool) -> None:
     _render_notice()
 
 
+def _start_import() -> None:
+    link = st.session_state.archidekt_link
+    background.begin("archidekt", "Lendo o deck no Archidekt...", lambda: fetch_archidekt_deck(link))
+
+
 def _render_archidekt_import(next_button: str) -> None:
     """Preenche o formulário abaixo com um deck público do Archidekt."""
-    with st.form("archidekt_form"):
-        link = st.text_input(
+    with st.container(border=True):
+        st.text_input(
             "Link do Archidekt (opcional)",
             placeholder="https://archidekt.com/decks/123456",
             key="archidekt_link",
+            **_KEEP,
         )
-        submitted = st.form_submit_button("Importar")
-    if not submitted:
+        st.button(
+            "Importar", disabled=background.is_running("archidekt"), on_click=_start_import
+        )
+    if background.is_running("archidekt"):
+        background.render_wait("archidekt")
         return
-    try:
-        with st.spinner("Lendo o deck no Archidekt..."):
-            deck = fetch_archidekt_deck(link)
-    except ArchidektError as exc:
-        st.error(str(exc))
+    imported = background.take("archidekt")
+    if not imported:
         return
+    if imported.error:
+        if not isinstance(imported.error, ArchidektError):
+            raise imported.error
+        st.error(str(imported.error))
+        return
+    deck = imported.result
     st.session_state.upgrade_commander = deck.commander
     st.session_state.upgrade_paste = deck.text
     title = f"{deck.name} de {deck.owner}" if deck.owner else deck.name
@@ -910,17 +923,29 @@ def _render_upgrade_panel(provider, *, busy: bool) -> None:
         "sugestões de troca."
     )
     _render_archidekt_import("Sugerir trocas")
-    with st.form("upgrade_form"):
-        st.text_input("Comandante (opcional)", key="upgrade_commander")
-        st.select_slider("Bracket alvo", options=[1, 2, 3, 4, 5], value=3, key="upgrade_bracket")
-        st.text_input("Orçamento em R$", placeholder="R$ 800 / sem limite", key="upgrade_budget")
+    with st.container(border=True):
+        st.text_input("Comandante (opcional)", key="upgrade_commander", **_KEEP)
+        st.select_slider(
+            "Bracket alvo",
+            options=[1, 2, 3, 4, 5],
+            value=3,
+            key="upgrade_bracket",
+            **_KEEP,
+        )
+        st.text_input(
+            "Orçamento em R$",
+            placeholder="R$ 800 / sem limite",
+            key="upgrade_budget",
+            **_KEEP,
+        )
         st.text_area(
             "Lista do deck",
             height=220,
             placeholder="# Comandante\n1x Sol Ring\n...",
             key="upgrade_paste",
+            **_KEEP,
         )
-        st.form_submit_button(
+        st.button(
             "Sugerir trocas",
             type="primary",
             disabled=busy,
@@ -944,13 +969,20 @@ def _render_bracket_panel(provider, *, busy: bool) -> None:
     has_commander = any(
         c["section"].lower() in ("comandante", "commander") for c in assembled
     )
-    with st.form("bracket_form"):
+    with st.container(border=True):
         st.select_slider(
-            "Bracket desejado", options=[1, 2, 3, 4, 5], value=3, key="bracket_target"
+            "Bracket desejado",
+            options=[1, 2, 3, 4, 5],
+            value=3,
+            key="bracket_target",
+            **_KEEP,
         )
         if not has_commander:
             st.text_input(
-                "Comandante", key="upgrade_commander", help="Dispensável se a lista já o indica."
+                "Comandante",
+                key="upgrade_commander",
+                help="Dispensável se a lista já o indica.",
+                **_KEEP,
             )
         if not assembled:
             st.text_area(
@@ -958,18 +990,24 @@ def _render_bracket_panel(provider, *, busy: bool) -> None:
                 height=220,
                 placeholder="# Comandante\n1x Krenko, Mob Boss\n\n# Deck\n1x Sol Ring\n...",
                 key="upgrade_paste",
+                **_KEEP,
             )
         st.number_input(
             "Limite para as cartas novas (R$)",
-            min_value=0.0, value=200.0, step=50.0, format="%.0f", key="bracket_budget",
+            min_value=0.0,
+            value=200.0,
+            step=50.0,
+            format="%.0f",
+            key="bracket_budget",
+            **_KEEP,
         )
-        st.checkbox("Sem limite de preço", key="bracket_unlimited")
-        st.form_submit_button(
+        st.checkbox("Sem limite de preço", key="bracket_unlimited", **_KEEP)
+        st.button(
             "Ver trocas",
             type="primary",
             disabled=busy,
             on_click=_submit_bracket,
-            args=(provider, format_export(assembled) if assembled else ""),
+            args=(provider, format_export(assembled) if assembled else "", not has_commander),
         )
     _render_notice()
 
@@ -994,6 +1032,7 @@ def _render_deck_chat(provider, deck_rows: list[dict], history_spot, running) ->
         "Como montar",
         options=[FLOW_CREATE, FLOW_UPGRADE, FLOW_BRACKET, FLOW_QUICK],
         key="deck_submode",
+        persist_state="session",
         required=True,
         label_visibility="collapsed",
     )
@@ -1064,6 +1103,7 @@ def run_deckbuilder_mode(provider) -> None:
             options=[PANE_CHAT, PANE_DECK],
             format_func=lambda p: f"Deck ({count})" if p == PANE_DECK else p,
             key="deck_pane",
+            persist_state="session",
             required=True,
             label_visibility="collapsed",
         )
@@ -1105,6 +1145,8 @@ def main() -> None:
 
     mode = render_topbar()
     if mode == MODE_SETTINGS:
+        if state.app_ready:
+            conversation_list.render(None, None, _open_saved, lambda: None, can_start=False)
         run_settings()
         return
     if not (state.app_ready and _session_settings_valid()):
@@ -1114,6 +1156,15 @@ def main() -> None:
 
     provider, settings = resolve_provider()
     if mode == MODE_TABLE:
+        live = conversation_of(visitors.ROOM)
+        chosen = state.table_conversation_id
+        conversation_list.render(
+            CONV_TABLE, chosen or live, _open_saved, _close_saved_table, can_start=False
+        )
+        saved = load_conversation(chosen) if chosen and chosen != live else None
+        if saved:
+            table_panel.render_saved(saved, _close_saved_table)
+            return
         table_panel.render(
             settings,
             prepare_rules=lambda: get_collection(settings.llm_provider, settings.api_key),

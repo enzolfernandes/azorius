@@ -121,6 +121,31 @@ def test_question_cut_short_by_closing_the_app_can_be_asked_again(app):
     assert not app.error and "<b>Não.</b>" in page(app)
 
 
+def test_old_conversation_gets_its_cards_back_once(app, monkeypatch, isolated_data_dir):
+    calls = []
+
+    def quick_chat(self, system, user):
+        calls.append(user)
+        return '{"cards": ["Wall of Omens"]}'
+
+    monkeypatch.setattr(FakeProvider, "quick_chat", quick_chat)
+    saved = new_conversation(MODE_JUDGE)
+    saved.title = "Antiga"
+    saved.messages = [
+        {"role": "user", "content": "E a [[Sol Ring]]?"},
+        {"role": "assistant", "content": "**Sim.** Vale."},
+    ]
+    save_conversation(saved)
+    app.run()
+    next(b for b in app.button if b.label == "Antiga").click().run()
+    wait_for_answers(app)
+    assert not app.exception
+    names = [c["name"] for c in app.session_state["card_history"]]
+    assert names == ["Sol Ring", "Wall of Omens"]
+    app.run()
+    assert len(calls) == 1
+
+
 def test_conversation_can_be_renamed_and_deleted(app, isolated_data_dir):
     ask(app, QUESTION)
     saved = next((isolated_data_dir / "conversations").glob("*.json"))

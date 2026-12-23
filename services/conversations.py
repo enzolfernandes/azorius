@@ -1,4 +1,4 @@
-"""Persistência local de conversas (Juiz / Deckbuilder).
+"""Persistência local de conversas (Juiz, Decks e Mesa).
 
 Armazena JSON em `data/conversations/`. Módulo puro — a UI só orquestra.
 """
@@ -19,6 +19,7 @@ CONVERSATIONS_DIR = DATA_DIR / "conversations"
 
 MODE_JUDGE = "judge"
 MODE_DECKBUILDER = "deckbuilder"
+MODE_TABLE = "table"
 
 UNTITLED = "Nova conversa"
 

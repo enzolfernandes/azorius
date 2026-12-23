@@ -11,7 +11,7 @@ from streamlit.testing.v1 import AppTest
 
 from services import answers
 from services.deck_assembly import total_cards
-from tests.conftest import wait_for_answers
+from tests.conftest import wait_for_answers, wait_for_errand
 from tests.unit.test_deck_selection import ELVES, make_pool
 
 APP = str(Path(__file__).resolve().parents[2] / "ui" / "app_page.py")
@@ -127,6 +127,33 @@ def test_leaving_the_screen_does_not_stop_the_generation(app, monkeypatch, isola
     assert len(list((isolated_data_dir / "conversations").glob("*.json"))) == 1
 
 
+def test_import_and_form_survive_a_visit_to_another_tab(app, monkeypatch):
+    from services.archidekt import ImportedDeck
+
+    release = threading.Event()
+
+    def slow_fetch(link):
+        assert release.wait(20)
+        return ImportedDeck("Elfos", "", "https://archidekt.com/decks/1", "Tymna", "7x Forest", 7, [])
+
+    monkeypatch.setattr("services.archidekt.fetch_archidekt_deck", slow_fetch)
+    open_flow(app, "Melhorar lista")
+    app.select_slider(key="upgrade_bracket").set_value(4)
+    app.text_input(key="upgrade_budget").set_value("R$ 300").run()
+    try:
+        click(app, "Importar", waits=False)
+        app.segmented_control(key="app_mode").set_value("Juiz de mesa").run()
+        app.segmented_control(key="app_mode").set_value("Configurações").run()
+    finally:
+        release.set()
+    app.segmented_control(key="app_mode").set_value("Modo Deckbuilder").run()
+    wait_for_errand(app, "archidekt")
+    assert app.session_state["deck_submode"] == "Melhorar lista"
+    assert app.text_area[0].value == "7x Forest" and "7 cartas" in app.success[0].value
+    assert app.select_slider(key="upgrade_bracket").value == 4
+    assert app.text_input(key="upgrade_budget").value == "R$ 300"
+
+
 def test_failed_generation_stays_in_the_conversation_and_can_be_retried(app, monkeypatch):
     real = answers.build_autopilot_deck
     calls = []
@@ -175,6 +202,7 @@ def test_archidekt_link_fills_the_upgrade_form(app, monkeypatch):
     monkeypatch.setattr("services.deck_upgrade.fetch_card_rulings", lambda name: None)
     open_flow(app, "Melhorar lista")
     click(app, "Importar", waits=False)
+    wait_for_errand(app, "archidekt")
     assert app.text_area[0].value == deck.text
     assert app.session_state["upgrade_commander"] == "Tymna the Weaver"
     assert "8 cartas" in app.success[0].value and deck.url in app.success[0].value
@@ -184,7 +212,9 @@ def test_archidekt_link_fills_the_upgrade_form(app, monkeypatch):
         raise ArchidektError("Deck não encontrado ou privado.")
 
     monkeypatch.setattr("services.archidekt.fetch_archidekt_deck", refuse)
+    app.run()
     click(app, "Importar", waits=False)
+    wait_for_errand(app, "archidekt")
     assert "privado" in app.error[0].value
     assert app.text_area[0].value == deck.text  # a falha não apaga a lista
 

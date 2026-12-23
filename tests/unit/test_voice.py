@@ -10,7 +10,8 @@ from streamlit.testing.v1 import AppTest
 
 from services import dictation
 from services.card_preview import popover_ids
-from ui import blocks
+from tests.conftest import wait_for_errand
+from ui import blocks, voice
 from ui.speech import button, spoken
 
 
@@ -70,10 +71,14 @@ def dictate(monkeypatch):
 
         def chat_input(*args, **kwargs):
             value = real(*args, **kwargs)
-            return sends.pop() if sends else value
+            if sends:
+                voice._receive(sends.pop(), "dictation_box", None, ["Sol Ring"])
+                st.rerun()
+            return value
 
         monkeypatch.setattr(st, "chat_input", chat_input)
         app = AppTest.from_function(_box, default_timeout=30).run()
+        wait_for_errand(app, "dictation_box")
         assert not app.exception
         return app
 

@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterable
 import streamlit as st
 
 from services import dictation, groq_speech
-from ui import speech
+from ui import background, speech
 
 
 def enable_reading() -> None:
@@ -52,40 +52,47 @@ def chat_box(
     seguida não a perde.
     """
     state = st.session_state
-    dictated = state.pop(f"_dictated_{key}", None)
+    errand = f"dictation_{key}"
+    dictated = background.take(errand)
     if dictated:
         # O campo só aceita valor novo antes de ser desenhado.
-        state[key] = dictated["text"]
-        if dictated["error"]:
-            st.toast(dictated["error"], icon="⚠️")
+        text, error = dictated.result
+        state[key] = text[:max_chars]
+        if error:
+            st.toast(error, icon="⚠️")
+    is_dictating = background.is_running(errand)
 
-    def submit() -> None:
-        sent = state[key]
-        if sent and sent.audio is None and sent.text:
-            on_text(sent.text)
-
-    sent = st.chat_input(
+    st.chat_input(
         placeholder,
         key=key,
         max_chars=max_chars,
         accept_audio=True,
-        disabled=disabled,
-        on_submit=submit,
+        disabled=disabled or is_dictating,
+        on_submit=lambda: _receive(state[key], errand, on_text, list(card_names)),
     )
-    if not sent or sent.audio is None:
+    if is_dictating:
+        background.render_wait(errand)
+
+
+def _receive(sent, errand: str, on_text: Callable[[str], None], card_names: list[str]) -> None:
+    if not sent:
         return
+    if sent.audio is None:
+        if sent.text:
+            on_text(sent.text)
+        return
+
+    typed, recording = sent.text.strip(), sent.audio.getvalue()
+
+    def transcribe() -> tuple[str, str]:
+        try:
+            return f"{typed} {dictation.transcribe(recording, card_names)}".strip(), ""
+        except dictation.DictationError as exc:
+            return typed, str(exc)
 
     waiting = (
         "Preparando o ditado. Só na primeira vez, são 460 MB para baixar..."
         if dictation.needs_download()
         else "Escrevendo o que você ditou..."
     )
-    spoken, error = "", ""
-    with st.spinner(waiting):
-        try:
-            spoken = dictation.transcribe(sent.audio.getvalue(), card_names)
-        except dictation.DictationError as exc:
-            error = str(exc)
-    text = " ".join(part for part in (sent.text.strip(), spoken) if part)
-    state[f"_dictated_{key}"] = {"text": text[:max_chars], "error": error}
-    st.rerun()
+    background.begin(errand, waiting, transcribe)

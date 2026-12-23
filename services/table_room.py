@@ -1,13 +1,14 @@
 """Sala do juiz de mesa: um chat único para todos, com limites de gasto.
 
 Módulo puro: sem Streamlit e sem LLM. Quem responde é a função `answer`
-recebida ao abrir a sala. A sala vive na memória e some quando fecha.
+recebida ao abrir a sala. A sala vive na memória; `record` guarda a conversa.
 """
 
 from __future__ import annotations
 
 import copy
 import json
+import logging
 import secrets
 import threading
 import time
@@ -15,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # Sem I e O, que se confundem com 1 e 0.
 CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ"
@@ -137,6 +140,7 @@ class Room:
         hours: float,
         daily: DailyLimit,
         clock: Callable[[], float] = time.time,
+        record: Callable[[list[Exchange]], None] | None = None,
     ):
         self.code = "".join(secrets.choice(CODE_LETTERS) for _ in range(CODE_LENGTH))
         self.host_name = clean_name(host_name)
@@ -144,6 +148,8 @@ class Room:
         self._answer = answer
         self._daily = daily
         self._clock = clock
+        self.record = record
+        self._record_lock = threading.Lock()
         self.expires_at = clock() + hours * 3600
         self._closed = False
         self._lock = threading.RLock()
@@ -235,6 +241,21 @@ class Room:
         with self._lock:
             return copy.deepcopy(self._exchanges)
 
+    @property
+    def is_answering(self) -> bool:
+        with self._lock:
+            return any(e.status in (WAITING, ANSWERING) for e in self._exchanges)
+
+    def _save(self) -> None:
+        if self.record is None:
+            return
+        # Uma gravação por vez, para uma versão velha não cobrir a nova.
+        with self._record_lock:
+            try:
+                self.record(self.exchanges())
+            except OSError:
+                logger.exception("Não consegui salvar a conversa da sala")
+
     def ask(self, token: str, question: str) -> None:
         """Coloca a pergunta na conversa; o juiz responde uma por vez, em ordem."""
         question = question.strip()
@@ -258,6 +279,7 @@ class Room:
             if not self._working:
                 self._working = True
                 threading.Thread(target=self._work, name="juiz-de-mesa", daemon=True).start()
+        self._save()
 
     def _next_waiting(self) -> Exchange | None:
         with self._lock:
@@ -297,9 +319,11 @@ class Room:
                 with self._lock:
                     exchange.status = FAILED
                     exchange.warnings = [f"{type(exc).__name__}: {exc}"]
+                self._save()
                 continue
             with self._lock:
                 exchange.answer = reply.text
                 exchange.cards = reply.cards
                 exchange.warnings = reply.warnings
                 exchange.status = DONE
+            self._save()

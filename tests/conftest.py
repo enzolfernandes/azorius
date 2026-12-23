@@ -83,6 +83,15 @@ def wait_for_answers(app=None, timeout: float = 20):
     return app.run() if app is not None else None
 
 
+def wait_for_errand(app, name: str):
+    """Espera uma tarefa curta da sessão e redesenha a tela, se ela ainda não foi entregue."""
+    key = f"_errand_{name}"
+    if key in app.session_state:
+        app.session_state[key]._thread.join(20)
+        app.run()
+    return app
+
+
 @pytest.fixture(autouse=True)
 def no_answer_left_behind():
     yield
