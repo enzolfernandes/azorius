@@ -810,6 +810,11 @@ def run_judge_mode(provider, settings) -> None:
     with st.spinner("Consultando as cartas..."):
         cards, missing_cards = resolve_cards(card_names, context=question, skip_known=False)
     notes += [f"Carta não encontrada no Scryfall: {name}" for name in missing_cards]
+    notes += [
+        f"Não consegui conferir as notas oficiais de {c['name']}."
+        for c in cards
+        if c["rulings"] is None
+    ]
 
     try:
         with st.spinner("Procurando nas regras oficiais..."):

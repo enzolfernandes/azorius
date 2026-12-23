@@ -26,6 +26,7 @@ from .scryfall_api import (
     cheapest_usd,
     fetch_card_details,
     fetch_card_market_info,
+    fetch_card_rulings,
     fetch_commander,
     is_valid_commander,
     prefetch_cards,
@@ -34,6 +35,8 @@ from .scryfall_api import (
 
 BASE_POOL_SIZE = 525
 MAX_THEME_SEARCHES = 5
+# Meio segundo por carta no Scryfall, e cada nota lida é cobrada pela IA.
+MAX_RULINGS_CARDS = 12
 PRICE_WORKERS = 4
 # Com mais buracos que isto a lista não é um deck; melhor avisar que falhou.
 MAX_MISSING_SPELLS = 5
@@ -65,7 +68,8 @@ DECKBUILDER_TOOLS: list[dict[str, Any]] = [
         "name": "lookup_card",
         "description": (
             "Busca dados oficiais de uma carta (comandante ou outra): nome, "
-            "identidade de cor, mana_cost, type_line, oracle_text, power/toughness. "
+            "identidade de cor, mana_cost, type_line, oracle_text, power/toughness e "
+            "notas oficiais (rulings). "
             "OBRIGATÓRIO chamar assim que o jogador nomear o comandante no Passo 0, "
             "antes de pedir texto da carta ou montar sinergia. Nunca invente regras."
         ),
@@ -78,6 +82,26 @@ DECKBUILDER_TOOLS: list[dict[str, Any]] = [
                 }
             },
             "required": ["card_name"],
+        },
+    },
+    {
+        "name": "lookup_card_rulings",
+        "description": (
+            "Notas oficiais (Notes and Rules Information) de várias cartas de uma vez. "
+            f"Até {MAX_RULINGS_CARDS} por chamada; as que passarem disso voltam em skipped. "
+            "Use nas cartas cuja escolha depende de uma interação, não na lista inteira. "
+            "rulings vazio = a carta não tem notas; null = a busca falhou."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "card_names": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Nomes das cartas (inglês preferencial).",
+                }
+            },
+            "required": ["card_names"],
         },
     },
     {
@@ -136,7 +160,20 @@ def lookup_card(card_name: str) -> dict[str, Any]:
     details = fetch_card_details(query)
     if details is None:
         return {"found": False, "query": query, "error": "Carta não encontrada"}
-    return {"found": True, "query": query, **details}
+    notes = fetch_card_rulings(query) or {}
+    return {"found": True, "query": query, **details, "rulings": notes.get("rulings")}
+
+
+def lookup_card_rulings(card_names: list[str]) -> dict[str, Any]:
+    """Notas oficiais das cartas pedidas, até o limite por chamada."""
+    names = list(dict.fromkeys(n.strip() for n in card_names if n.strip()))
+    wanted, skipped = names[:MAX_RULINGS_CARDS], names[MAX_RULINGS_CARDS:]
+    prefetch_cards(wanted)
+    cards = []
+    for name in wanted:
+        notes = fetch_card_rulings(name)
+        cards.append({"found": True, **notes} if notes else {"found": False, "name": name})
+    return {"cards": cards, "skipped": skipped}
 
 
 def fetch_candidate_pool(
@@ -452,6 +489,13 @@ def run_deckbuilder_tool(name: str, args: dict[str, Any]) -> str:
             card_name = args.get("card_name") or args.get("name") or ""
             payload = lookup_card(str(card_name))
             return json.dumps(payload, ensure_ascii=False)
+        if name == "lookup_card_rulings":
+            names = args.get("card_names") or []
+            if not isinstance(names, list):
+                names = [str(names)]
+            return json.dumps(
+                lookup_card_rulings([str(n) for n in names]), ensure_ascii=False
+            )
         if name == "lookup_card_prices":
             names = args.get("card_names") or []
             if not isinstance(names, list):
