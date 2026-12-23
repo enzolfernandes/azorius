@@ -1,4 +1,4 @@
-"""Persistência local de conversas (Juiz / Deckbuilder).
+"""Persistência local de conversas (Juiz, Decks e Mesa).
 
 Armazena JSON em `data/conversations/`. Módulo puro — a UI só orquestra.
 """
@@ -6,7 +6,9 @@ Armazena JSON em `data/conversations/`. Módulo puro — a UI só orquestra.
 from __future__ import annotations
 
 import json
+import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -17,6 +19,12 @@ CONVERSATIONS_DIR = DATA_DIR / "conversations"
 
 MODE_JUDGE = "judge"
 MODE_DECKBUILDER = "deckbuilder"
+MODE_TABLE = "table"
+
+UNTITLED = "Nova conversa"
+
+# A tela e as gerações em segundo plano mexem nos mesmos arquivos.
+_lock = threading.RLock()
 
 
 @dataclass
@@ -47,12 +55,16 @@ def _path_for(conversation_id: str) -> Path:
     return ensure_dir() / f"{conversation_id}.json"
 
 
-def new_conversation(mode: str, title: str = "Nova conversa") -> Conversation:
+def new_id() -> str:
+    return uuid.uuid4().hex[:12]
+
+
+def new_conversation(mode: str, title: str = UNTITLED) -> Conversation:
     now = _now_iso()
     return Conversation(
-        id=uuid.uuid4().hex[:12],
+        id=new_id(),
         mode=mode,
-        title=title[:80] or "Nova conversa",
+        title=title[:80] or UNTITLED,
         messages=[],
         card_history=[],
         assembled_deck=[],
@@ -66,22 +78,48 @@ def save_conversation(conversation: Conversation) -> Path:
     return _write(conversation)
 
 
+def update_conversation(conversation_id: str, change: Callable[[Conversation], None]) -> bool:
+    """Lê, muda e salva sem que outra gravação entre no meio. False se ela foi apagada.
+
+    O título acompanha a primeira pergunta até a pessoa escolher outro nome.
+    """
+    with _lock:
+        conversation = load_conversation(conversation_id)
+        if conversation is None:
+            return False
+        automatic = conversation.title == title_from_messages(conversation.messages, UNTITLED)
+        change(conversation)
+        if automatic:
+            conversation.title = title_from_messages(conversation.messages, UNTITLED)
+        save_conversation(conversation)
+        return True
+
+
 def rename_conversation(conversation_id: str, title: str) -> None:
     """Troca o nome sem mudar a data, para a conversa não pular para o topo da lista."""
-    conversation = load_conversation(conversation_id)
     title = " ".join(title.split())[:80]
-    if conversation and title:
-        conversation.title = title
-        _write(conversation)
+    with _lock:
+        conversation = load_conversation(conversation_id)
+        if conversation and title:
+            conversation.title = title
+            _write(conversation)
 
 
 def _write(conversation: Conversation) -> Path:
     path = _path_for(conversation.id)
-    path.write_text(
-        json.dumps(conversation.to_dict(), ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    text = json.dumps(conversation.to_dict(), ensure_ascii=False, indent=2)
+    with _lock:
+        path.write_text(text, encoding="utf-8")
     return path
+
+
+def exists(conversation_id: str) -> bool:
+    return _path_for(conversation_id).is_file()
+
+
+def unanswered(messages: list[dict]) -> dict | None:
+    """A última pergunta, se ainda não tem resposta."""
+    return messages[-1] if messages and messages[-1].get("role") == "user" else None
 
 
 def load_conversation(conversation_id: str) -> Conversation | None:
@@ -89,7 +127,8 @@ def load_conversation(conversation_id: str) -> Conversation | None:
     if not path.is_file():
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        with _lock:
+            data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     raw_cards = data.get("card_history") or []
@@ -150,9 +189,10 @@ def age_label(updated_at: str, today: date | None = None) -> str:
 
 def delete_conversation(conversation_id: str) -> bool:
     path = _path_for(conversation_id)
-    if not path.is_file():
-        return False
-    path.unlink()
+    with _lock:
+        if not path.is_file():
+            return False
+        path.unlink()
     return True
 
 

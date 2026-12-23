@@ -64,6 +64,7 @@ Escreva a dúvida citando as cartas pelo nome, naturalmente:
 - **Conferir:** toque no nome de uma carta para ver a arte e no número de uma regra para ler o texto oficial, em inglês.
 - **Coleções, lançamentos e metagame:** perguntas como "qual a melhor carta do Secret Lair de Duna?" usam a lista de cartas do Scryfall e até 3 buscas na web, com as fontes no fim da explicação. Com o Gemini não há busca na web, só a lista.
 - **Dúvidas de regra** são respondidas sem a web.
+- **Sem esperar na tela:** a resposta continua se você trocar de aba, de visual ou fechar o navegador. Ela fica no histórico (☰), em **Gerando agora**, desde o começo. Só fechar o Azorius a interrompe; aí a conversa oferece **Tentar de novo**. O ☰ aparece em todas as abas: em Ajustes, com todas as conversas; nas outras, com as da aba e o que estiver sendo gerado. A conversa da Mesa também fica salva, só para leitura depois que a sala fecha.
 
 **Acerto:** em 23/12/2026, com o Claude, o juiz acertou as 29 perguntas da medição e a busca achou a regra
 certa em 27. Foi uma rodada só, com perguntas de sim ou não; Gemini e OpenAI não foram medidos.
@@ -177,7 +178,7 @@ estiver ocupada) e não mexe no que já estiver publicado em outras portas.
 O convidado vê só o chat da sala, sem Juiz, Decks, Ajustes nem conversas salvas. Ele sai quando a sala
 é encerrada ou expira. 10 códigos errados em 10 minutos bloqueiam o endereço, e 100 no total trancam
 a entrada. O gasto é limitado: uma resposta por vez, teto de perguntas por sala e 100 por dia somando
-todas. O chat não é gravado: fechou a sala, a conversa some.
+todas. A conversa fica salva só no seu computador, no histórico (☰), e a tela avisa os convidados. Para eles, ela some quando a sala fecha.
 
 ## Desenvolvimento
 
@@ -235,11 +236,13 @@ respostas está em `RESPONSE_STYLE`, no `services/llm_engine.py`. O que falta fa
   - `prices.py` — escolhe entre preço real e estimativa; dólar do dia com cache e reserva.
   - `mana_symbols.py` — `{C}`, `{W/U}`, `{T}` etc. → ícones SVG do Scryfall na UI.
   - `conversations.py` — persistência local de chats (Juiz / Deckbuilder).
+  - `generation.py` / `answers.py` — respostas em segundo plano, uma por conversa, e as etapas do Juiz e de cada fluxo dos Decks.
   - `vector_db.py` — índice das regras no ChromaDB: busca por sub-regra e devolve a regra inteira.
   - `judge_eval.py` — medição do juiz com perguntas de resposta conhecida.
   - `llm_engine.py` — prompt do juiz, chat agentic do Deckbuilder e streaming.
   - `research.py` — perguntas fora das regras: lista de cartas da coleção e pesquisa na web, com fontes.
   - `table_room.py` — sala do juiz de mesa: código, nomes, fila de perguntas e limites.
+  - `table_history.py` — guarda a conversa da sala no histórico do dono.
   - `table_judge.py` — resposta do juiz para a sala, com as mesmas etapas do Modo Juiz.
   - `dictation.py` — ditado: gravação do microfone em texto, no Groq ou no próprio PC;
     `groq_speech.py` — chamada ao Groq.
@@ -252,6 +255,7 @@ respostas está em `RESPONSE_STYLE`, no `services/llm_engine.py`. O que falta fa
   - `app_page.py` — Juiz, Decks e Ajustes; `access_panel.py` — ajustes do acesso externo.
   - `table_panel.py` / `table_room.py` — painel da mesa e o chat comum.
   - `skins.py` / `blocks.py` — cores, fontes, logo e ornamentos dos três visuais e os blocos de tela.
+  - `background.py` — esperas curtas (ditado, importação) que sobrevivem à troca de aba.
   - `rules.py` — texto oficial das regras para consulta na tela.
   - `voice.py` / `speech.py` — campo de mensagem com microfone e o botão Ouvir.
 - `scripts/setup_rules.py` — download automático do arquivo oficial de Regras Abrangentes (.txt).

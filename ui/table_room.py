@@ -13,7 +13,9 @@ import streamlit as st
 
 from services.card_preview import popover_ids
 from services.config import load_appearance
+from services.conversations import Conversation
 from services.mana_symbols import MANA_SYMBOL_CSS
+from services.table_history import host_of, saved_exchanges
 from services.table_judge import CARD_MENTION
 from services.table_room import (
     ANSWERING,
@@ -79,22 +81,34 @@ def render_signed_out() -> None:
     _render_end("Seu acesso terminou. Entre de novo para continuar.")
 
 
+def render_saved(conversation: Conversation) -> None:
+    """Uma sala encerrada, só para leitura."""
+    exchanges = saved_exchanges(conversation)
+    cards = blocks.consulted_cards([e.cards for e in exchanges])
+    if cards:
+        st.html(blocks.card_history(cards, popover_ids("mesa-consultadas")))
+    for index, exchange in enumerate(exchanges):
+        _render_exchange(index, exchange, me=host_of(conversation), is_host=True, is_live=False)
+
+
 # Chat comum -----------------------------------------------------------------
 
 
 def _render_chat(room: Room, token: str, *, is_host: bool) -> None:
-    with st.container(key="az-entrada"):
-        question = voice.chat_box(
-            "Pergunte ao juiz",
-            key="table_question",
-            card_names=[c["name"] for e in reversed(room.exchanges()) for c in e.cards],
-            max_chars=MAX_QUESTION_CHARS,
-        )
-    if question:
+    def ask(question: str) -> None:
         try:
             room.ask(token, question)
         except RoomError as exc:
             st.toast(str(exc), icon="⚠️")
+
+    with st.container(key="az-entrada"):
+        voice.chat_box(
+            "Pergunte ao juiz",
+            key="table_question",
+            card_names=[c["name"] for e in reversed(room.exchanges()) for c in e.cards],
+            max_chars=MAX_QUESTION_CHARS,
+            on_text=ask,
+        )
     _live_chat(room, token, is_host)
 
 
@@ -118,7 +132,8 @@ def _live_chat(room: Room, token: str, is_host: bool) -> None:
         st.html(
             blocks.empty(
                 "Qual é a dúvida?",
-                "Todos aqui veem as mesmas perguntas e respostas. Cite as cartas pelo nome. "
+                "Todos aqui veem as mesmas perguntas e respostas, e elas ficam salvas para quem "
+                "abriu a sala. Cite as cartas pelo nome. "
                 + voice.privacy_note(),
             )
         )
@@ -163,7 +178,9 @@ def _without_brackets(text: str) -> str:
     return CARD_MENTION.sub(r"\1", text)
 
 
-def _render_exchange(index: int, exchange: Exchange, *, me: str, is_host: bool) -> None:
+def _render_exchange(
+    index: int, exchange: Exchange, *, me: str, is_host: bool, is_live: bool = True
+) -> None:
     question = blocks.message(
         _without_brackets(exchange.question), mine=exchange.author == me, author=exchange.author
     )
@@ -172,7 +189,8 @@ def _render_exchange(index: int, exchange: Exchange, *, me: str, is_host: bool) 
     if exchange.status == WAITING:
         st.caption("Na fila.")
     elif exchange.status == FAILED:
-        st.error("O juiz não conseguiu responder. Mande a pergunta de novo.")
+        again = " Mande a pergunta de novo." if is_live else ""
+        st.error(f"O juiz não conseguiu responder.{again}")
     elif not answer:
         st.caption("O juiz está consultando as regras...")
     elif exchange.status == ANSWERING:

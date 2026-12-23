@@ -178,6 +178,39 @@ def test_owner_sets_password_link_and_room(owner_key, monkeypatch):
     assert not visitors.LOGIN.wants_link and not link.state.on
 
 
+def test_table_conversation_stays_in_the_history(owner_key, monkeypatch):
+    monkeypatch.setattr("ui.table_panel.make_answer", lambda provider, collection: answer)
+    app = page()
+    app.segmented_control(key="app_mode").set_value("Juiz de mesa").run()
+    app.text_input(key="table_name").set_value("Enzo")
+    click(app, "Abrir sala")
+    room = visitors.ROOM
+    room.enter(room.code, "Ana", token="ana", address="1.1.1.1")
+    app.chat_input[0].set_value("Posso bloquear?").run()
+    # Já aparece nos Ajustes, com a sala ainda aberta.
+    app.segmented_control(key="app_mode").set_value("Configurações").run()
+    assert any(b.label == "Posso bloquear?" for b in app.button)
+    room.ask("ana", "isso quebra?")
+    deadline = time.time() + 5
+    while room.is_answering:
+        assert time.time() < deadline
+        time.sleep(0.01)
+    room._record_lock.acquire()  # a última gravação já terminou
+    room._record_lock.release()
+    room.close()
+
+    app.run()
+    click(app, "Posso bloquear?")
+    assert app.session_state["app_mode"] == "Juiz de mesa"
+    seen = content(app)
+    assert "Ana" in seen and "isso quebra?" in seen and "não conseguiu responder" in seen
+    assert "&lt;img" in seen
+    # O detalhe do erro, que pode trazer pedaços da chave, não vai para o arquivo.
+    assert "sk-abc" not in seen and not app.chat_input
+    click(app, "Voltar à mesa")
+    assert any(b.label == "Abrir sala" for b in app.button)
+
+
 def test_password_and_link_change_only_on_the_computer(owner_key, monkeypatch):
     visitors.LOGIN.set_password("Enzo", "jace-chandra-42")
     monkeypatch.setattr(visitors, "is_on_this_computer", lambda: False)

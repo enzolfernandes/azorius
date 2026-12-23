@@ -10,7 +10,8 @@ from streamlit.testing.v1 import AppTest
 
 from services import dictation
 from services.card_preview import popover_ids
-from ui import blocks
+from tests.conftest import wait_for_errand
+from ui import blocks, voice
 from ui.speech import button, spoken
 
 
@@ -43,7 +44,8 @@ def _box():
 
     from ui import voice
 
-    sent = voice.chat_box("Fale", key="box", card_names=["Sol Ring"], max_chars=40)
+    sent = st.session_state.setdefault("sent", [])
+    voice.chat_box("Fale", key="box", card_names=["Sol Ring"], max_chars=40, on_text=sent.append)
     st.text(f"enviado: {sent}")
 
 
@@ -69,10 +71,14 @@ def dictate(monkeypatch):
 
         def chat_input(*args, **kwargs):
             value = real(*args, **kwargs)
-            return sends.pop() if sends else value
+            if sends:
+                voice._receive(sends.pop(), "dictation_box", None, ["Sol Ring"])
+                st.rerun()
+            return value
 
         monkeypatch.setattr(st, "chat_input", chat_input)
         app = AppTest.from_function(_box, default_timeout=30).run()
+        wait_for_errand(app, "dictation_box")
         assert not app.exception
         return app
 
@@ -89,9 +95,9 @@ def test_dictated_text_returns_to_the_field_instead_of_being_sent(dictate):
     app = dictate("Oi,", transcribe)
     assert heard == [(b"wav", ["Sol Ring"])]
     assert app.chat_input[0].proto.value == "Oi, posso bloquear com a Wall of Omens agora mesmo?"[:40]
-    assert app.text[0].value == "enviado: None"
+    assert app.text[0].value == "enviado: []"
     app.chat_input[0].set_value("Posso bloquear?").run()
-    assert app.text[0].value == "enviado: Posso bloquear?"
+    assert app.text[0].value == "enviado: ['Posso bloquear?']"
 
 
 def test_failed_dictation_warns_and_keeps_what_was_typed(dictate):

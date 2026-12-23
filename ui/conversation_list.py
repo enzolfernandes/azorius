@@ -10,19 +10,34 @@ from itertools import groupby
 
 import streamlit as st
 
+from services import generation
 from services.conversations import (
+    MODE_DECKBUILDER,
+    MODE_JUDGE,
+    MODE_TABLE,
     Conversation,
     age_label,
     delete_conversation,
     list_conversations,
     mentions,
     rename_conversation,
+    unanswered,
 )
+from services.table_history import conversation_of
+from ui import visitors
 
 RENAME, DELETE = "Renomear", "Apagar"
 SEARCH_FROM = 8
 MAX_SHOWN = 50
 MAX_TITLE_CHARS = 80
+RUNNING_LABEL = "Gerando agora"
+REFRESH_SECONDS = 3
+# De que aba é a conversa, quando a lista mistura abas.
+MODE_ICONS = {
+    MODE_JUDGE: ":material/gavel:",
+    MODE_DECKBUILDER: ":material/playing_cards:",
+    MODE_TABLE: ":material/groups:",
+}
 
 MENU_BUTTON = (
     '<button type="button" class="az-menu" aria-label="Conversas" title="Conversas"></button>'
@@ -41,21 +56,57 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')root.classList.remov
 })()</script>"""
 
 
-@st.fragment
+def _is_running(conversation_id: str) -> bool:
+    if generation.running(conversation_id):
+        return True
+    room = visitors.ROOM
+    return conversation_of(room) == conversation_id and room.is_answering
+
+
+def _any_running() -> bool:
+    room = visitors.ROOM
+    return generation.any_running() or (conversation_of(room) is not None and room.is_answering)
+
+
 def render(
-    mode: str, current: str | None, open_one: Callable[[str], None], start_new: Callable[[], None]
+    mode: str | None,
+    current: str | None,
+    open_one: Callable[[Conversation], None],
+    close_current: Callable[[], None],
+    *,
+    can_start: bool = True,
 ) -> None:
-    """Conversas de uma tela. `open_one` e `start_new` trocam a conversa aberta."""
+    """Conversas de uma aba e o que as outras estão gerando; sem `mode`, as de todas."""
+    # Só se atualiza sozinha enquanto houver o que acompanhar.
+    refresh = REFRESH_SECONDS if _any_running() else None
+    drawer = st.fragment(_render_drawer, run_every=refresh)
+    drawer(mode, current, open_one, close_current, can_start, refresh)
+
+
+def _render_drawer(
+    mode: str | None,
+    current: str | None,
+    open_one: Callable[[Conversation], None],
+    close_current: Callable[[], None],
+    can_start: bool,
+    refresh: int | None,
+) -> None:
+    if refresh and not _any_running():
+        st.rerun()
     st.html(SCRIPT, unsafe_allow_javascript=True)
     with st.container(key="az-gaveta"):
-        if st.button("Nova conversa", icon=":material/edit_square:", key="az-nova", width="stretch"):
-            start_new()
+        if can_start and st.button(
+            "Nova conversa", icon=":material/edit_square:", key="az-nova", width="stretch"
+        ):
+            close_current()
             st.rerun()
-        items = list_conversations(mode)
+        items = list_conversations()
+        busy = {c.id for c in items if _is_running(c.id)}
+        items = [c for c in items if mode in (None, c.mode) or c.id in busy]
         if len(items) > SEARCH_FROM:
             query = st.text_input(
                 "Buscar",
-                key=f"{mode}_busca",
+                key=f"{mode or 'todas'}_busca",
                 type="search",
                 placeholder="Buscar conversas",
                 icon=":material/search:",
@@ -67,16 +118,30 @@ def render(
                 st.caption("Nenhuma conversa encontrada.")
         elif not items:
             st.caption("Suas conversas aparecem aqui.")
-        for label, group in groupby(items[:MAX_SHOWN], key=lambda c: age_label(c.updated_at)):
+        items.sort(key=lambda c: c.id not in busy)
+        groups = groupby(
+            items[:MAX_SHOWN],
+            key=lambda c: RUNNING_LABEL if c.id in busy else age_label(c.updated_at),
+        )
+        for label, group in groups:
             st.caption(label)
             for conv in group:
-                _render_row(conv, conv.id == current, open_one, start_new)
+                icon = None if conv.mode == mode else MODE_ICONS.get(conv.mode)
+                if conv.id in busy:
+                    icon = "spinner"
+                elif unanswered(conv.messages):
+                    icon = ":material/error:"
+                _render_row(conv, conv.id == current, open_one, close_current, icon)
         if len(items) > MAX_SHOWN:
             st.caption(f"Mais {len(items) - MAX_SHOWN} na busca.")
 
 
 def _render_row(
-    conv: Conversation, is_current: bool, open_one: Callable[[str], None], start_new: Callable[[], None]
+    conv: Conversation,
+    is_current: bool,
+    open_one: Callable[[Conversation], None],
+    close_current: Callable[[], None],
+    icon: str | None,
 ) -> None:
     state = st.session_state
     action, target = state.get("_conversation_action") or (None, None)
@@ -84,14 +149,18 @@ def _render_row(
         _render_rename(conv)
         return
     if target == conv.id and action == DELETE:
-        _render_delete(conv, is_current, start_new)
+        _render_delete(conv, is_current, close_current)
         return
     row = f"az-{'atual' if is_current else 'conversa'}-{conv.id}"
     with st.container(key=row, horizontal=True, vertical_alignment="center", gap=None):
         if st.button(
-            conv.title or "Conversa", key=f"az_abrir_{conv.id}", type="tertiary", width="stretch"
+            conv.title or "Conversa",
+            key=f"az_abrir_{conv.id}",
+            type="tertiary",
+            width="stretch",
+            icon=icon,
         ):
-            open_one(conv.id)
+            open_one(conv)
             st.rerun()
         chosen = st.menu_button(
             "Opções",
@@ -124,7 +193,9 @@ def _render_rename(conv: Conversation) -> None:
         st.rerun(scope="fragment")
 
 
-def _render_delete(conv: Conversation, is_current: bool, start_new: Callable[[], None]) -> None:
+def _render_delete(
+    conv: Conversation, is_current: bool, close_current: Callable[[], None]
+) -> None:
     with st.container(key="az-apagar"):
         st.text(f"Apagar “{conv.title}”? Não dá para desfazer.")
         with st.container(horizontal=True):
@@ -135,7 +206,7 @@ def _render_delete(conv: Conversation, is_current: bool, start_new: Callable[[],
     if confirmed or cancelled:
         _finish_action()
     if confirmed and is_current:
-        start_new()
+        close_current()
         st.rerun()
     if confirmed or cancelled:
         st.rerun(scope="fragment")
