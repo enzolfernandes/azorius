@@ -7,12 +7,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from services.config import Settings
 from services.llm_engine import extract_card_names_llm, rewrite_rules_query
 from services.providers import (
     ClaudeProvider,
     GeminiProvider,
     OpenAIProvider,
     ProviderError,
+    get_provider,
 )
 
 RETIRED = {
@@ -107,3 +109,9 @@ def test_tokenizers_version_works_with_chromadb():
     from tokenizers import Tokenizer
 
     assert hasattr(Tokenizer, "enable_truncation") and hasattr(Tokenizer, "enable_padding")
+
+
+@pytest.mark.parametrize("name", ["gemini", "openai", "claude"])
+def test_opening_the_app_does_not_load_the_provider_library(name):
+    provider = get_provider(Settings(llm_provider=name, api_key="chave"))
+    assert "_client" not in vars(provider)

@@ -213,7 +213,7 @@ button[kind=tertiary]{color:var(--link)!important}
 [data-testid=stChatInput] button:is([data-testid=stChatInputMicButton],[data-testid=stChatInputCancelButton]){background:transparent!important;color:var(--link)!important}
 [data-testid=stChatInputMicButton] svg,[data-testid=stChatInputCancelButton] svg,[data-testid=stChatInputApproveButton] svg{width:22px!important;height:22px!important}
 [data-testid=stAlertContainer]{background:var(--panel)!important;border:1px solid var(--line)}[data-testid=stAlertContainer] *{color:var(--ink)!important}
-[data-testid=stSpinner] *{color:var(--ink)}
+[data-testid=stSpinner] *{color:var(--ink)}[data-testid=stSpinnerIcon]{border-color:var(--line);border-top-color:var(--link)}
 [data-testid=stMetricValue]{color:var(--link);font:800 44px/1.1 var(--title-font),sans-serif;letter-spacing:.08em}
 .stApp pre,.stApp code,[data-testid=stPopoverBody] :is(pre,code,code *){background:var(--panel)!important;color:var(--ink)!important}
 
@@ -251,7 +251,7 @@ button[kind=tertiary]{color:var(--link)!important}
 .az-pop>button{all:unset;cursor:pointer;display:block;width:fit-content;margin:10px auto 0;padding:8px 18px;border-radius:10px;background:var(--accent);color:var(--on-accent);font-size:15px;font-weight:600;white-space:normal}.az-pop>button:focus-visible{outline:3px solid var(--link);outline-offset:2px}.az-pop:not(:popover-open)>button{display:none}
 .az-pop::backdrop{background:rgba(3,12,34,.72)}
 .az-rule .az-pop{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:16px 18px;text-align:left;font-weight:400;font-size:16px;line-height:1.45;max-width:min(560px,90vw);max-height:76vh;overflow:auto;white-space:pre-line}
-@media(hover:hover){.az-card:hover>.az-pop:not(:popover-open){display:block;position:fixed;inset:auto 24px 24px auto;width:250px;margin:0;z-index:999990;pointer-events:none}}
+@media(hover:hover){.az-card:hover>.az-pop:not(:popover-open){display:block;position:fixed;inset:auto 24px 108px auto;width:250px;margin:0;z-index:999990;pointer-events:none}}
 
 .az-history>button,.az-drawer>.az-close{all:unset;cursor:pointer;box-sizing:border-box;min-height:40px;padding:0 12px;display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:14px}
 :is(.az-history>button,.az-drawer>.az-close):focus-visible{outline:3px solid var(--link);outline-offset:2px}

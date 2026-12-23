@@ -7,5 +7,8 @@ google-genai==3.12.0
 openai==3.76.1
 anthropic==2.25.0
 python-dotenv==1.2.4
+# Usado pelo faster-whisper e pelo chromadb. Da 1.22 em diante, o import consulta as placas
+# de vídeo do Windows e congelou o app por 25 segundos em um PC com GeForce MX150.
+onnxruntime==1.21.1; python_version < "3.14"
 # Usado pelo chromadb nos embeddings locais (Claude); a 1.0 quebra o chromadb 1.5.9.
 tokenizers==0.23.3
