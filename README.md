@@ -91,7 +91,7 @@ Conversas ficam em `data/conversations/`. Botão **↻ Repetir / próxima** reen
 
 Preços estimados e cartas sem preço são sinalizados na tela.
 Em 23/12/2026 a LigaMagic barrava o app com verificação antirrobô, na nuvem e em casa, então na prática os preços são estimativas.
-Numa amostra de 20 cartas (`evals/ligamagic_sample.csv`, menor preço da edição mostrada pela LigaMagic) a estimativa
+Numa amostra de 20 cartas colhida em 23/12/2026 (`evals/ligamagic_sample.csv`, menor preço da edição mostrada pela LigaMagic) a estimativa
 errou 21% por carta na mediana e somou 10% a mais no total. Cartas isoladas podem errar bem mais.
 
 ## Compartilhar com pessoas próximas

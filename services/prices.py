@@ -110,13 +110,13 @@ def dollar_rate() -> DollarRate:
 
 
 def describe_estimate() -> str:
-    """Ex.: "dólar a R$ 5,66 (Banco Central, 22/12/2026), com erro típico de 20% por carta"."""
+    """Ex.: "dólar a R$ 5,66 (Banco Central, 22/12/2026), com erro típico…"."""
     rate = dollar_rate()
     value = f"{rate.value:.2f}".replace(".", ",")
     origin = "valor de reserva" if rate.fallback else "Banco Central"
     return (
         f"dólar a R$ {value} ({origin}, {rate.day:%d/%m/%Y}), "
-        "com erro típico de 20% por carta"
+        "com erro típico de 20% por carta (medido em 23/12/2026)"
     )
 
 
