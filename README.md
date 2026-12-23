@@ -119,7 +119,8 @@ Em **Ajustes** há três visuais, com os nomes das colunas do Senado Azorius: **
 às do aparelho e lembra a própria escolha. A sala do juiz de mesa e a tela de entrada seguem o visual escolhido.
 
 As conversas do Juiz e dos Decks ficam salvas no seu computador, em `data/conversations/`, e reabrem pelo
-botão **Conversas**.
+menu ☰ no canto. A lista vai por data, com a atual em destaque; o botão ⋯ renomeia ou apaga, e a busca aparece
+quando há mais de 8 conversas.
 
 ## Voz
 

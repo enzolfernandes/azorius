@@ -102,10 +102,26 @@ def test_failure_can_be_resent_without_duplicating_the_question(app, monkeypatch
     assert "<b>Não.</b>" in page(app)
 
 
-def test_deleting_a_conversation_takes_two_taps(app):
+def test_conversation_can_be_renamed_and_deleted(app, isolated_data_dir):
     app.chat_input[0].set_value(QUESTION).run()
-    next(b for b in app.button if b.label == "✕").click().run()
-    assert app.session_state["judge_messages"]
-    next(b for b in app.button if b.label == "Apagar?").click().run()
-    assert not app.session_state["judge_messages"]
+    saved = next((isolated_data_dir / "conversations").glob("*.json"))
+
+    def act(action):
+        app.session_state["_conversation_action"] = (action, saved.stem)
+        app.run()
+
+    def press(label):
+        next(b for b in app.button if b.label == label).click().run()
+
+    act("Renomear")
+    next(t for t in app.text_input if t.label == "Nome da conversa").set_value("Muralha")
+    press("Salvar")
+    # O nome escolhido sobrevive à próxima pergunta.
+    app.chat_input[0].set_value("E com atropelar?").run()
+    assert json.loads(saved.read_text(encoding="utf-8"))["title"] == "Muralha"
+
+    act("Apagar")
+    assert saved.exists()
+    press("Apagar")
+    assert not saved.exists() and not app.session_state["judge_messages"]
     assert "Qual é a dúvida?" in page(app)

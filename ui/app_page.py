@@ -12,6 +12,7 @@ import json
 import re
 from collections.abc import Iterable
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 import streamlit as st
@@ -31,8 +32,6 @@ from services.config import (
 from services.conversations import (
     MODE_DECKBUILDER as CONV_DECK,
     MODE_JUDGE as CONV_JUDGE,
-    delete_conversation,
-    list_conversations,
     load_conversation,
     new_conversation,
     save_conversation,
@@ -76,7 +75,7 @@ from services.vector_db import (
     initialize_db,
     query_rules,
 )
-from ui import access_panel, blocks, skins, speech, table_panel, table_room, visitors, voice
+from ui import access_panel, blocks, conversation_list, skins, speech, table_panel, table_room, visitors, voice
 from ui.rules import official_rules
 
 # Convenção da comunidade MTG: cartas citadas entre [[colchetes duplos]].
@@ -336,6 +335,9 @@ def run_settings() -> None:
         st.caption(f"Regras oficiais em vigor desde {_rules_date_label(date)}.")
 
 
+_WITH_HISTORY = (MODE_JUDGE, MODE_DECKBUILDER)
+
+
 def render_topbar() -> str:
     """Menu sempre visível. Devolve a tela escolhida."""
     with st.container(
@@ -344,7 +346,9 @@ def render_topbar() -> str:
         vertical_alignment="center",
         horizontal_alignment="distribute",
     ):
-        st.html('<div class="az-brand">Azorius</div>')
+        has_history = st.session_state.app_ready and st.session_state.app_mode in _WITH_HISTORY
+        menu = conversation_list.MENU_BUTTON if has_history else ""
+        st.html(f'<div class="az-left">{menu}<div class="az-brand">Azorius</div></div>')
         return st.segmented_control(
             "Ir para",
             options=list(NAV_LABELS),
@@ -355,9 +359,11 @@ def render_topbar() -> str:
         )
 
 
+_MESSAGES = {"judge": "judge_messages", "deck": "deckbuilder_messages"}
+
+
 def _reset_conversation(prefix: str) -> None:
     state = st.session_state
-    state.pop("_confirm_delete", None)
     if prefix == "deck":
         _bootstrap_deckbuilder_chat()
         state._next_deck_pane = PANE_CHAT
@@ -388,39 +394,19 @@ def _open_conversation(prefix: str, conversation_id: str) -> None:
 
 
 def render_conversations(conv_mode: str, prefix: str):
-    """Conversas salvas: abrir, começar outra e apagar. Devolve o lugar das cartas consultadas."""
+    """Gaveta de conversas e botões do topo. Devolve o lugar das cartas consultadas."""
     state = st.session_state
-    current = state.get(f"{prefix}_conversation_id")
-    with st.container(horizontal=True, key="az-conversas"):
-        with st.popover("Conversas"):
-            items = list_conversations(conv_mode)[:30]
-            if not items:
-                st.caption("Nenhuma conversa salva ainda.")
-            for conv in items:
-                confirming = state.get("_confirm_delete") == conv.id
-                with st.container(horizontal=True, vertical_alignment="center"):
-                    if st.button(
-                        ("● " if conv.id == current else "") + (conv.title or "Conversa"),
-                        key=f"{prefix}_open_{conv.id}",
-                        width="stretch",
-                    ):
-                        _open_conversation(prefix, conv.id)
-                        st.rerun()
-                    # Dois toques, porque apagar não tem volta e o dedo erra.
-                    if st.button(
-                        "Apagar?" if confirming else "✕",
-                        key=f"{prefix}_del_{conv.id}",
-                        help="Apagar conversa",
-                    ):
-                        if confirming:
-                            delete_conversation(conv.id)
-                            state.pop("_confirm_delete")
-                            if conv.id == current:
-                                _reset_conversation(prefix)
-                        else:
-                            state._confirm_delete = conv.id
-                        st.rerun()
-        if st.button("Nova conversa", key=f"{prefix}_new_conv"):
+    conversation_list.render(
+        conv_mode,
+        state.get(f"{prefix}_conversation_id"),
+        partial(_open_conversation, prefix),
+        partial(_reset_conversation, prefix),
+    )
+    with st.container(horizontal=True, key="az-acoes"):
+        # Conversa sem pergunta já é nova.
+        if _last_user_message(state[_MESSAGES[prefix]]) and st.button(
+            "Nova conversa", icon=":material/edit_square:", key=f"{prefix}_new_conv"
+        ):
             _reset_conversation(prefix)
             st.rerun()
         return st.empty()
@@ -437,8 +423,10 @@ def _persist_messages(prefix: str, conv_mode: str, messages: list[dict]) -> None
     else:
         conv = new_conversation(conv_mode)
         st.session_state[id_key] = conv.id
+    if not conv.messages:
+        # Só no começo: depois a pessoa pode ter dado outro nome.
+        conv.title = title_from_messages(messages, fallback=conv.title)
     conv.messages = list(messages)
-    conv.title = title_from_messages(messages, fallback=conv.title)
     conv.mode = conv_mode
     if conv_mode == CONV_JUDGE:
         conv.card_history = list(st.session_state.get("card_history") or [])

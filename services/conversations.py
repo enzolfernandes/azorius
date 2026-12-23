@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from services.config import DATA_DIR
@@ -63,6 +63,19 @@ def new_conversation(mode: str, title: str = "Nova conversa") -> Conversation:
 
 def save_conversation(conversation: Conversation) -> Path:
     conversation.updated_at = _now_iso()
+    return _write(conversation)
+
+
+def rename_conversation(conversation_id: str, title: str) -> None:
+    """Troca o nome sem mudar a data, para a conversa não pular para o topo da lista."""
+    conversation = load_conversation(conversation_id)
+    title = " ".join(title.split())[:80]
+    if conversation and title:
+        conversation.title = title
+        _write(conversation)
+
+
+def _write(conversation: Conversation) -> Path:
     path = _path_for(conversation.id)
     path.write_text(
         json.dumps(conversation.to_dict(), ensure_ascii=False, indent=2),
@@ -111,6 +124,28 @@ def list_conversations(mode: str | None = None) -> list[Conversation]:
         items.append(conv)
     items.sort(key=lambda c: c.updated_at or c.created_at, reverse=True)
     return items
+
+
+def mentions(conversation: Conversation, query: str | None) -> bool:
+    """A busca olha o nome e as mensagens."""
+    texts = [conversation.title, *(str(m.get("content") or "") for m in conversation.messages)]
+    return (query or "").strip().casefold() in "\n".join(texts).casefold()
+
+
+def age_label(updated_at: str, today: date | None = None) -> str:
+    """Grupo da conversa na lista, pela data do computador."""
+    try:
+        day = datetime.fromisoformat(updated_at).astimezone().date()
+    except ValueError:
+        return "Mais antigas"
+    days = ((today or date.today()) - day).days
+    if days <= 0:
+        return "Hoje"
+    if days == 1:
+        return "Ontem"
+    if days <= 7:
+        return "Últimos 7 dias"
+    return "Últimos 30 dias" if days <= 30 else "Mais antigas"
 
 
 def delete_conversation(conversation_id: str) -> bool:
