@@ -537,6 +537,12 @@ def _normalize_pool_card(card: dict) -> dict:
     }
 
 
+def fetch_pool_card(card_name: str) -> dict | None:
+    """Uma carta nos mesmos campos das buscas, para dar nota a listas prontas."""
+    card = _lookup_card_raw(card_name)
+    return None if card is None else _normalize_pool_card(card)
+
+
 def fetch_card_details(card_name: str) -> dict | None:
     """Dados ricos para o Deckbuilder agentic (oracle, CI, P/T, legalidade)."""
     query = (card_name or "").strip()

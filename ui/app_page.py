@@ -38,9 +38,11 @@ from services.conversations import (
     save_conversation,
     title_from_messages,
 )
+from services.bracket_change import change_bracket
 from services.card_preview import format_brl_label, linkify_known_cards, popover_ids
 from services.deck_assembly import (
     AUTOPILOT_MARKER,
+    BRACKET_MARKER,
     UPGRADE_MARKER,
     extract_entries_from_text,
     format_export,
@@ -91,6 +93,8 @@ NAV_LABELS = {
     MODE_DECKBUILDER: "Decks",
     MODE_SETTINGS: "Ajustes",
 }
+FLOW_CREATE, FLOW_UPGRADE = "Criar do zero", "Melhorar lista"
+FLOW_BRACKET, FLOW_QUICK = "Mudar Bracket", "Geração rápida"
 PANE_CHAT, PANE_DECK = "Conversa", "Deck"
 PROVIDER_LABELS = {"gemini": "Google Gemini", "openai": "OpenAI", "claude": "Claude (Anthropic)"}
 _BASIC_PRICE_ZERO = frozenset(
@@ -136,7 +140,7 @@ def _ensure_session_defaults() -> None:
         "deckbuilder_messages": [],
         "card_history": [],
         "assembled_deck": [],
-        "deck_submode": "Criar do zero",
+        "deck_submode": FLOW_CREATE,
         "deck_pane": PANE_CHAT,
         "judge_conversation_id": None,
         "deck_conversation_id": None,
@@ -914,8 +918,8 @@ def _upgrade_notes(analysis: dict, warning: str | None) -> list[str]:
     return notes
 
 
-def _render_archidekt_import() -> None:
-    """Preenche o formulário de melhoria com um deck público do Archidekt."""
+def _render_archidekt_import(next_button: str) -> None:
+    """Preenche o formulário abaixo com um deck público do Archidekt."""
     with st.form("archidekt_form"):
         link = st.text_input(
             "Link do Archidekt (opcional)",
@@ -938,7 +942,7 @@ def _render_archidekt_import() -> None:
     title = re.sub(r"([\\`*_\[\]<>$!:#~])", r"\\\1", title)
     st.success(
         f"{deck.total} cartas importadas de {title}: {deck.url}. "
-        "Confira abaixo e clique em Sugerir trocas."
+        f"Confira abaixo e clique em {next_button}."
     )
     for note in deck.notes:
         st.warning(note)
@@ -949,7 +953,7 @@ def _render_upgrade_panel(provider) -> None:
         "Importe do Archidekt ou cole a lista (Moxfield, Arena ou `1x Nome`) para receber "
         "sugestões de troca."
     )
-    _render_archidekt_import()
+    _render_archidekt_import("Sugerir trocas")
     with st.form("upgrade_form"):
         commander = st.text_input("Comandante (opcional)", key="upgrade_commander")
         bracket = st.select_slider(
@@ -1026,20 +1030,96 @@ def _render_upgrade_panel(provider) -> None:
     st.rerun()
 
 
+def _render_bracket_panel() -> None:
+    """Sobe ou baixa o bracket do deck da conversa ou de uma lista colada."""
+    assembled = st.session_state.assembled_deck
+    if assembled:
+        st.caption(
+            f"Vale para o deck desta conversa ({total_cards(assembled)} cartas). "
+            "Para outro deck, abra uma conversa nova."
+        )
+    else:
+        st.caption("Importe do Archidekt ou cole a lista. As trocas saem com o motivo de cada uma.")
+        _render_archidekt_import("Ver trocas")
+    has_commander = any(
+        c["section"].lower() in ("comandante", "commander") for c in assembled
+    )
+    with st.form("bracket_form"):
+        target = st.select_slider("Bracket desejado", options=[1, 2, 3, 4, 5], value=3)
+        commander, pasted = "", ""
+        if not has_commander:
+            commander = st.text_input(
+                "Comandante", key="upgrade_commander", help="Dispensável se a lista já o indica."
+            )
+        if not assembled:
+            pasted = st.text_area(
+                "Lista do deck",
+                height=220,
+                placeholder="# Comandante\n1x Krenko, Mob Boss\n\n# Deck\n1x Sol Ring\n...",
+                key="upgrade_paste",
+            )
+        budget = st.number_input(
+            "Limite para as cartas novas (R$)",
+            min_value=0.0, value=200.0, step=50.0, format="%.0f",
+        )
+        unlimited = st.checkbox("Sem limite de preço")
+        submitted = st.form_submit_button("Ver trocas", type="primary")
+
+    if not submitted:
+        return
+    if not assembled and not pasted.strip():
+        st.warning("Cole uma lista primeiro.")
+        return
+
+    with st.spinner("Conferindo a lista e escolhendo as trocas. Pode demorar..."):
+        result = change_bracket(
+            format_export(assembled) if assembled else pasted,
+            int(target),
+            commander_name=commander.strip(),
+            budget=None if unlimited else float(budget),
+        )
+    if not result["ok"]:
+        st.error(result["error"])
+        return
+
+    limit = "sem limite de preço" if unlimited else f"até R$ {budget:.0f} em cartas novas"
+    if assembled:
+        request = f"Levar este deck ao Bracket {target}, {limit}."
+    else:
+        pasted_list = normalize_pasted_text(pasted, result["names"])
+        if commander.strip():
+            # Por último, para valer a seção mesmo se a carta já veio na lista.
+            leaders = "\n".join(f"1x {name}" for name in result["commanders"])
+            pasted_list += f"\n\n# Comandante\n{leaders}"
+        request = f"{BRACKET_MARKER} para {target}, {limit}.\n\n{pasted_list}"
+        _ingest_assistant_deck_text(pasted_list)
+    messages = st.session_state.deckbuilder_messages
+    messages += [
+        {"role": "user", "content": request},
+        {"role": "assistant", "content": result["answer"]},
+    ]
+    _ingest_assistant_deck_text(result["answer"])
+    _persist_messages("deck", CONV_DECK, messages)
+    _scroll_to_last_question("deck", messages)
+    st.rerun()
+
+
 def _render_deck_chat(provider, deck_rows: list[dict]) -> None:
     """Coluna da conversa: fluxo escolhido, mensagens e campo de texto."""
     messages = st.session_state.deckbuilder_messages
     submode = st.segmented_control(
         "Como montar",
-        options=["Criar do zero", "Melhorar lista", "Geração rápida"],
+        options=[FLOW_CREATE, FLOW_UPGRADE, FLOW_BRACKET, FLOW_QUICK],
         key="deck_submode",
         required=True,
         label_visibility="collapsed",
     )
-    if submode != "Criar do zero":
+    if submode != FLOW_CREATE:
         with st.expander(submode, expanded=len(messages) < 2):
-            if submode == "Geração rápida":
+            if submode == FLOW_QUICK:
                 _render_autopilot_panel(provider)
+            elif submode == FLOW_BRACKET:
+                _render_bracket_panel()
             else:
                 _render_upgrade_panel(provider)
 
@@ -1051,7 +1131,7 @@ def _render_deck_chat(provider, deck_rows: list[dict]) -> None:
             st.html(blocks.reply(_deck_reply_html(message["content"], cards, f"msg{i}")))
 
     # Na geração rápida não há conversa: o formulário faz tudo.
-    if submode == "Geração rápida":
+    if submode == FLOW_QUICK:
         _run_pending_scroll()
         return
 
@@ -1068,7 +1148,7 @@ def _render_deck_chat(provider, deck_rows: list[dict]) -> None:
     _run_pending_scroll()
 
     clear_last_warning()
-    chat = chat_deckbuilder_upgrade if submode == "Melhorar lista" else chat_deckbuilder
+    chat = chat_deckbuilder if submode == FLOW_CREATE else chat_deckbuilder_upgrade
     try:
         with st.spinner("Montando o próximo pacote..."):
             answer = chat(provider, user_input, history_before)

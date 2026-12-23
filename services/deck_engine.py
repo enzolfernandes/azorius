@@ -184,7 +184,7 @@ def card_price(card: dict[str, Any]) -> tuple[float | None, str | None]:
     )
 
 
-def _estimate(card: dict[str, Any]) -> float | None:
+def estimate_price(card: dict[str, Any]) -> float | None:
     return estimate_brl_from_usd((card.get("prices") or {}).get("usd"))
 
 
@@ -301,7 +301,7 @@ def build_autopilot_deck(
             themes=themes,
             bracket=bracket,
             game_changers=game_changers,
-            estimate=_estimate,
+            estimate=estimate_price,
         ),
         commander=commander,
         bracket=bracket,

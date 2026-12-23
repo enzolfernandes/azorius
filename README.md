@@ -25,6 +25,8 @@ senha, e o convidado só no juiz de mesa.
   - `deck_selection.py` — nota das cartas, curva do bracket e troca para caber no orçamento.
   - `deck_themes.py` / `card_roles.py` / `deck_brackets.py` — temas do comandante, função da carta e limites de bracket.
   - `decklist_parse.py` / `deck_upgrade.py` — parse de listas e auditoria de upgrade.
+  - `bracket_change.py` / `bracket_swaps.py` — sobem ou baixam o bracket de um deck pronto, com o motivo de cada troca.
+  - `spellbook.py` — combos de duas cartas e cartas restritas, pela API do Commander Spellbook.
   - `archidekt.py` — importa deck público pelo link e exporta no formato do Archidekt.
   - `ligamagic_prices.py` — preços BRL (cache em disco) com degradação elegante.
   - `prices.py` — escolhe entre preço real e estimativa; dólar do dia com cache e reserva.
@@ -97,16 +99,25 @@ A sala do juiz de mesa e a tela de entrada usam o visual escolhido, mas os convi
 
 ## Modo Deckbuilder
 
-1. Abra **Decks** e escolha o fluxo: **Criar do zero**, **Melhorar lista** ou **Geração rápida**.
+1. Abra **Decks** e escolha o fluxo: **Criar do zero**, **Melhorar lista**, **Mudar Bracket** ou **Geração rápida**.
 2. **Criar do zero**: briefing → pacotes pelo template (sinergia → ramp → draw → remoções → wipes → lands).
 3. **Melhorar lista**: importe um deck público pelo link do Archidekt ou cole a lista (Archidekt, Moxfield, Arena ou `Nx Nome`), audite gaps e peça upgrades. O que vier em `# Cortes` sai do deck.
    Para levar o deck ao Archidekt, abra **Levar ao Archidekt** e cole em *Import cards*.
-4. **Geração rápida**: comandante, bracket e orçamento → lista escolhida em Python.
+4. **Mudar Bracket**: parte do deck da conversa, de uma lista colada ou do Archidekt e mostra as trocas para chegar ao bracket pedido. Não usa a IA.
+5. **Geração rápida**: comandante, bracket e orçamento → lista escolhida em Python.
+
+### Como o Mudar Bracket decide
+
+- **Bracket de hoje:** o menor que aceita a lista, pelos limites do anúncio da Wizards de 14/12/2026 (Game Changers, mana rápida, turnos extras, trava de terrenos e combos de duas cartas). O 1 e o 2 têm os mesmos limites, então a lista sozinha não os separa.
+- **Descer:** sai só o que o bracket não aceita, e entra uma carta da mesma função. No combo, sai a peça que desmonta mais combos; o comandante nunca sai.
+- **Subir:** até 10 trocas por vez, das cartas mais fracas de cada função por Game Changers (até o limite) e cartas mais jogadas ou sinérgicas. Peças de combo do deck ficam. Cartas que travam terrenos ou pedem um deck em volta (Thassa's Oracle, Underworld Breach) não são sugeridas.
+- **Combos:** a lista vai ao [Commander Spellbook](https://commanderspellbook.com) antes e depois das trocas. Sem resposta dele, o app avisa que não conferiu.
+- **O que a lista não mostra:** intenção e ritmo de jogo. A resposta diz quantos turnos a mesa espera naquele bracket.
 
 ### Como a geração rápida escolhe
 
 - **Nota da carta:** popularidade em Commander (Scryfall/EDHREC) mais sinergia com os temas e tribos lidos do texto do comandante.
-- **Bracket:** limita Game Changers, mana rápida, turnos extras e destruição de terrenos, e define a curva de mana. Combos de duas cartas não são detectados.
+- **Bracket:** limita Game Changers, mana rápida, turnos extras e destruição de terrenos, e define a curva de mana. A geração rápida não detecta combos de duas cartas; o **Mudar Bracket** detecta.
 - **Orçamento:** é só um limite. Se a soma passar, sai a carta que mais economiza por ponto perdido. Sem limite, não interfere.
 
 Template de composição (~99 cartas): terrenos 35–38, ramp 10–12, draw 10, remoções 10–12, board wipes 3–4, sinergia/tema 25–30.
