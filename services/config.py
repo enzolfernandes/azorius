@@ -4,8 +4,9 @@ Carrega o .env (fallback para uso solo) e expõe um objeto imutável de
 configuração. A UI pode montar Settings a partir de valores da sessão sem
 ler o ambiente diretamente — nenhum outro módulo deve chamar os.getenv.
 
-Preferências da UI (provedor + chaves) ficam em data/ui_settings.json
-(local, não versionado) e têm prioridade sobre o .env ao reabrir a app.
+O provedor escolhido na UI fica em data/ui_settings.json (local, não
+versionado). A chave digitada vive só na sessão do navegador: o arquivo é
+comum a todos os visitantes. Para não redigitar a chave, use o .env.
 """
 
 import json
@@ -148,74 +149,36 @@ def _read_ui_settings_file() -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _write_ui_settings(provider: str) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    UI_SETTINGS_FILE.write_text(
+        json.dumps({"llm_provider": provider}, indent=2) + "\n", encoding="utf-8"
+    )
+
+
 def load_ui_defaults() -> tuple[str, str]:
-    """Provedor/chave para a UI: preferências salvas, senão .env."""
+    """Provedor lembrado pela UI (senão .env) e a chave do .env correspondente.
+
+    Versões anteriores gravavam a chave digitada no JSON, que é compartilhado
+    por todos os visitantes; se ainda houver alguma, ela é apagada aqui.
+    """
     data = _read_ui_settings_file()
     provider = str(data.get("llm_provider") or "").strip().lower()
     if provider not in VALID_PROVIDERS:
-        return env_defaults()
-
-    keys = data.get("api_keys")
-    if isinstance(keys, dict):
-        saved = str(keys.get(provider) or "").strip()
-        if saved:
-            return provider, saved
-
-    # Formato legado / simples: um único api_key no JSON.
-    single = str(data.get("api_key") or "").strip()
-    if single:
-        return provider, single
-
-    # Provedor lembrado, chave ainda no .env.
+        provider = env_defaults()[0]
+    if "api_keys" in data or "api_key" in data:
+        _write_ui_settings(provider)
     return provider, api_key_from_env(provider)
 
 
-def persisted_api_key(provider: str) -> str:
-    """Chave salva para o provedor; vazio se não houver memória local."""
-    normalized = provider.strip().lower()
-    if normalized not in VALID_PROVIDERS:
-        return ""
-    data = _read_ui_settings_file()
-    keys = data.get("api_keys")
-    if isinstance(keys, dict):
-        saved = str(keys.get(normalized) or "").strip()
-        if saved:
-            return saved
-    if str(data.get("llm_provider") or "").strip().lower() == normalized:
-        return str(data.get("api_key") or "").strip()
-    return ""
-
-
-def save_ui_settings(provider: str, api_key: str) -> Path:
-    """Persiste provedor ativo e chave (por provedor) em data/ui_settings.json."""
+def save_ui_settings(provider: str) -> Path:
+    """Persiste só o provedor ativo. Chave de API nunca vai para o disco."""
     normalized = provider.strip().lower()
     if normalized not in VALID_PROVIDERS:
         raise ConfigError(
             f"Provedor inválido: '{provider}'. Use um de: {', '.join(VALID_PROVIDERS)}."
         )
-    key = api_key.strip()
-
-    data = _read_ui_settings_file()
-    keys = data.get("api_keys")
-    if not isinstance(keys, dict):
-        keys = {}
-    # Preserva chaves dos outros provedores já salvas.
-    for name in VALID_PROVIDERS:
-        if name not in keys:
-            keys[name] = ""
-        else:
-            keys[name] = str(keys[name] or "").strip()
-    keys[normalized] = key
-
-    payload = {
-        "llm_provider": normalized,
-        "api_keys": keys,
-    }
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    UI_SETTINGS_FILE.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    _write_ui_settings(normalized)
     return UI_SETTINGS_FILE
 
 
@@ -228,5 +191,5 @@ def load_settings() -> Settings:
         key_var = _key_var_for(provider)
         raise ConfigError(
             f"Chave de API ausente para provedor={provider} "
-            f"(salve em Configurações ou defina {key_var} no .env)."
+            f"(informe em Configurações ou defina {key_var} no .env)."
         ) from exc

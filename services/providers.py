@@ -28,6 +28,21 @@ class ProviderError(Exception):
     """Falha na comunicação com a API do provedor de IA."""
 
 
+def _api_error(provider: str, exc: Exception) -> ProviderError:
+    """Traduz o erro da API; destaca modelo aposentado, que exige atualização."""
+    if isinstance(exc, ProviderError):
+        return exc
+    message = str(exc)
+    # OpenAI e Anthropic expõem status_code; google-genai expõe code.
+    status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    if status == 404:
+        return ProviderError(
+            f"Modelo indisponível na API {provider}. Ele pode ter sido aposentado: "
+            f"atualize os modelos em services/providers.py. Detalhe: {message}"
+        )
+    return ProviderError(f"Erro na API {provider}: {message}")
+
+
 class AIProvider(ABC):
     """Interface comum a todos os provedores de IA.
 
@@ -35,7 +50,7 @@ class AIProvider(ABC):
     - `stream_chat`: o ruling do juiz — usa o modelo mais capaz em raciocínio,
       priorizando qualidade sobre latência.
     - `quick_chat`: tarefas mecânicas (extração de cartas, reescrita de
-      consulta) — usa um modelo rápido/barato com saída determinística.
+      consulta) — usa um modelo rápido/barato.
     - `chat_with_tools`: conversa com function calling (Deckbuilder agentic).
     """
 
@@ -45,7 +60,7 @@ class AIProvider(ABC):
 
     @abstractmethod
     def quick_chat(self, system_prompt: str, user_prompt: str) -> str:
-        """Resposta curta e determinística com o modelo utilitário."""
+        """Resposta curta com o modelo utilitário (rápido e barato)."""
 
     @abstractmethod
     def embed(self, texts: list[str]) -> list[list[float]]:
@@ -63,8 +78,8 @@ class AIProvider(ABC):
 
 
 class GeminiProvider(AIProvider):
-    RULING_MODEL = "gemini-2.5-flash"
-    UTILITY_MODEL = "gemini-2.0-flash"
+    RULING_MODEL = "gemini-3.8-flash"
+    UTILITY_MODEL = "gemini-3.5-flash-lite"
     EMBED_MODEL = "gemini-embedding-001"
     MAX_EMBED_RETRIES = 8
     DEFAULT_RETRY_DELAY = 60.0
@@ -88,7 +103,7 @@ class GeminiProvider(AIProvider):
                 if chunk.text:
                     yield chunk.text
         except Exception as exc:
-            raise ProviderError(f"Erro na API do Gemini: {exc}") from exc
+            raise _api_error("Gemini", exc) from exc
 
     def quick_chat(self, system_prompt: str, user_prompt: str) -> str:
         from google.genai import types
@@ -97,13 +112,12 @@ class GeminiProvider(AIProvider):
             response = self._client.models.generate_content(
                 model=self.UTILITY_MODEL,
                 contents=user_prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_prompt, temperature=0.0
-                ),
+                # Gemini 3+ ignora (e vai rejeitar) temperature/top_p/top_k.
+                config=types.GenerateContentConfig(system_instruction=system_prompt),
             )
             return response.text or ""
         except Exception as exc:
-            raise ProviderError(f"Erro na API do Gemini: {exc}") from exc
+            raise _api_error("Gemini", exc) from exc
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         vectors: list[list[float]] = []
@@ -203,6 +217,7 @@ class GeminiProvider(AIProvider):
                     result = execute_tool(call.name, args)
                     result_parts.append(
                         types.Part.from_function_response(
+                            id=call.id,
                             name=call.name,
                             response={"result": result},
                         )
@@ -213,10 +228,8 @@ class GeminiProvider(AIProvider):
                 "Não consegui concluir a consulta de ferramentas a tempo. "
                 "Tente novamente com um pacote menor."
             )
-        except ProviderError:
-            raise
         except Exception as exc:
-            raise ProviderError(f"Erro na API do Gemini (tools): {exc}") from exc
+            raise _api_error("Gemini", exc) from exc
 
 
 class OpenAIProvider(AIProvider):
@@ -225,7 +238,8 @@ class OpenAIProvider(AIProvider):
     # profundidade do raciocínio via `reasoning_effort`.
     RULING_MODEL = "gpt-5.5"
     RULING_REASONING_EFFORT = "high"
-    UTILITY_MODEL = "gpt-4.1-mini"
+    UTILITY_MODEL = "gpt-6-luna"
+    UTILITY_REASONING_EFFORT = "none"
     EMBED_MODEL = "text-embedding-3-small"
 
     def __init__(self, api_key: str):
@@ -249,13 +263,13 @@ class OpenAIProvider(AIProvider):
                 if delta:
                     yield delta
         except Exception as exc:
-            raise ProviderError(f"Erro na API da OpenAI: {exc}") from exc
+            raise _api_error("OpenAI", exc) from exc
 
     def quick_chat(self, system_prompt: str, user_prompt: str) -> str:
         try:
             response = self._client.chat.completions.create(
                 model=self.UTILITY_MODEL,
-                temperature=0.0,
+                reasoning_effort=self.UTILITY_REASONING_EFFORT,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
@@ -263,7 +277,7 @@ class OpenAIProvider(AIProvider):
             )
             return response.choices[0].message.content or ""
         except Exception as exc:
-            raise ProviderError(f"Erro na API da OpenAI: {exc}") from exc
+            raise _api_error("OpenAI", exc) from exc
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         try:
@@ -361,10 +375,8 @@ class OpenAIProvider(AIProvider):
                 "Não consegui concluir a consulta de ferramentas a tempo. "
                 "Tente novamente com um pacote menor."
             )
-        except ProviderError:
-            raise
         except Exception as exc:
-            raise ProviderError(f"Erro na API da OpenAI (tools): {exc}") from exc
+            raise _api_error("OpenAI", exc) from exc
 
 
 class ClaudeProvider(AIProvider):
@@ -375,11 +387,13 @@ class ClaudeProvider(AIProvider):
     RAG usa a DefaultEmbeddingFunction do ChromaDB.
     """
 
-    RULING_MODEL = "claude-sonnet-4-5"
-    UTILITY_MODEL = "claude-haiku-4-5"
-    # Respostas de juiz podem ser longas (fundamentação + listas).
-    RULING_MAX_TOKENS = 8192
-    UTILITY_MAX_TOKENS = 1024
+    RULING_MODEL = "claude-sonnet-5-6"
+    UTILITY_MODEL = "claude-haiku-5-5"
+    RULING_EFFORT = "high"
+    # O limite inclui o raciocínio do modelo, além da resposta.
+    RULING_MAX_TOKENS = 32000
+    TOOLS_MAX_TOKENS = 16000
+    UTILITY_MAX_TOKENS = 4096
 
     def __init__(self, api_key: str):
         from anthropic import Anthropic
@@ -387,29 +401,38 @@ class ClaudeProvider(AIProvider):
         self._client = Anthropic(api_key=api_key)
         self._embedder = None
 
+    @staticmethod
+    def _raise_if_refused(response: Any) -> None:
+        if response.stop_reason == "refusal":
+            raise ProviderError("O Claude recusou esta pergunta. Tente reformulá-la.")
+
     def stream_chat(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
         try:
             with self._client.messages.stream(
                 model=self.RULING_MODEL,
                 max_tokens=self.RULING_MAX_TOKENS,
                 system=system_prompt,
+                output_config={"effort": self.RULING_EFFORT},
                 messages=[{"role": "user", "content": user_prompt}],
             ) as stream:
                 for text in stream.text_stream:
                     if text:
                         yield text
+                self._raise_if_refused(stream.get_final_message())
         except Exception as exc:
-            raise ProviderError(f"Erro na API do Claude: {exc}") from exc
+            raise _api_error("Claude", exc) from exc
 
     def quick_chat(self, system_prompt: str, user_prompt: str) -> str:
         try:
             response = self._client.messages.create(
                 model=self.UTILITY_MODEL,
                 max_tokens=self.UTILITY_MAX_TOKENS,
-                temperature=0.0,
+                thinking={"type": "disabled"},
+                output_config={"effort": "low"},
                 system=system_prompt,
                 messages=[{"role": "user", "content": user_prompt}],
             )
+            self._raise_if_refused(response)
             parts = [
                 block.text
                 for block in response.content
@@ -417,7 +440,7 @@ class ClaudeProvider(AIProvider):
             ]
             return "".join(parts)
         except Exception as exc:
-            raise ProviderError(f"Erro na API do Claude: {exc}") from exc
+            raise _api_error("Claude", exc) from exc
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         try:
@@ -462,11 +485,13 @@ class ClaudeProvider(AIProvider):
             for _ in range(MAX_TOOL_ROUNDS):
                 response = self._client.messages.create(
                     model=self.RULING_MODEL,
-                    max_tokens=self.RULING_MAX_TOKENS,
+                    max_tokens=self.TOOLS_MAX_TOKENS,
                     system=system_prompt,
+                    output_config={"effort": self.RULING_EFFORT},
                     tools=claude_tools,
                     messages=thread,
                 )
+                self._raise_if_refused(response)
                 tool_uses = [
                     block
                     for block in response.content
@@ -499,10 +524,8 @@ class ClaudeProvider(AIProvider):
                 "Não consegui concluir a consulta de ferramentas a tempo. "
                 "Tente novamente com um pacote menor."
             )
-        except ProviderError:
-            raise
         except Exception as exc:
-            raise ProviderError(f"Erro na API do Claude (tools): {exc}") from exc
+            raise _api_error("Claude", exc) from exc
 
 
 def get_provider(settings: Settings) -> AIProvider:

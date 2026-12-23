@@ -63,30 +63,30 @@ class TestResolveBrlPrice:
 
 
 class TestUiSettingsPersistence:
-    def test_save_and_load_prefers_json(self, isolated_data_dir, monkeypatch):
-        monkeypatch.delenv("LLM_PROVIDER", raising=False)
-        monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
-        path = save_ui_settings("openai", "sk-test")
-        assert path.is_file()
-        provider, key = load_ui_defaults()
-        assert provider == "openai"
-        assert key == "sk-test"
+    def test_remembers_provider_but_never_the_key(self, isolated_data_dir, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "")
+        path = save_ui_settings("openai")
+        assert json.loads(path.read_text(encoding="utf-8")) == {"llm_provider": "openai"}
+        assert load_ui_defaults() == ("openai", "")
 
-    def test_preserves_other_provider_keys(self, isolated_data_dir):
-        save_ui_settings("gemini", "gem-key")
-        save_ui_settings("openai", "oai-key")
-        data = json.loads(
-            (isolated_data_dir / "ui_settings.json").read_text(encoding="utf-8")
+    def test_key_comes_from_env(self, isolated_data_dir, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "env-key")
+        save_ui_settings("openai")
+        assert load_ui_defaults() == ("openai", "env-key")
+
+    def test_erases_keys_saved_by_old_versions(self, isolated_data_dir, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "")
+        settings_file = isolated_data_dir / "ui_settings.json"
+        settings_file.write_text(
+            json.dumps({"llm_provider": "openai", "api_keys": {"openai": "sk-antiga"}}),
+            encoding="utf-8",
         )
-        assert data["api_keys"]["gemini"] == "gem-key"
-        assert data["api_keys"]["openai"] == "oai-key"
-        assert data["llm_provider"] == "openai"
+        assert load_ui_defaults() == ("openai", "")
+        assert "sk-antiga" not in settings_file.read_text(encoding="utf-8")
 
     def test_corrupt_json_falls_back_to_env(self, isolated_data_dir, monkeypatch):
         settings_file = isolated_data_dir / "ui_settings.json"
         settings_file.write_text("{not-json", encoding="utf-8")
         monkeypatch.setenv("LLM_PROVIDER", "claude")
         monkeypatch.setenv("ANTHROPIC_API_KEY", "anth-key")
-        provider, key = load_ui_defaults()
-        assert provider == "claude"
-        assert key == "anth-key"
+        assert load_ui_defaults() == ("claude", "anth-key")

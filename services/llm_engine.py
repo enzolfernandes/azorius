@@ -190,15 +190,20 @@ def _parse_card_names_json(raw: str, limit: int) -> list[str]:
 
 
 def extract_card_names_llm(
-    provider: AIProvider, question: str, history: list[dict] | None = None
+    provider: AIProvider,
+    question: str,
+    history: list[dict] | None = None,
+    *,
+    warnings: list[str] | None = None,
 ) -> list[str]:
     """Identifica cartas citadas em escrita natural, via LLM (melhor esforço).
 
     Retorna nomes oficiais em inglês, prontos para a busca fuzzy do Scryfall.
     O histórico permite resolver referências como "a minha muralha" a cartas
     citadas em turnos anteriores. Falhas de API ou JSON malformado retornam
-    lista vazia — a extração é auxiliar e não deve derrubar o fluxo; um
-    problema real de API vai aparecer na geração do ruling logo em seguida.
+    lista vazia — a extração é auxiliar e não deve derrubar o fluxo. A falha
+    entra em `warnings` para a UI avisar: o modelo utilitário é outro, então o
+    ruling pode funcionar mesmo com a extração quebrada.
     """
     content = f"""## HISTÓRICO DA CONVERSA
 {_format_history(history)}
@@ -208,7 +213,12 @@ def extract_card_names_llm(
     try:
         # quick_chat: modelo utilitário rápido com saída determinística.
         raw = provider.quick_chat(CARD_EXTRACTION_PROMPT, content)
-    except ProviderError:
+    except ProviderError as exc:
+        if warnings is not None:
+            warnings.append(
+                "Não consegui identificar as cartas da pergunta; use [[Nome da Carta]]. "
+                f"{exc}"
+            )
         return []
     return _parse_card_names_json(raw, MAX_EXTRACTED_CARDS)
 
@@ -236,6 +246,8 @@ def rewrite_rules_query(
     question: str,
     history: list[dict] | None = None,
     card_data: list[dict] | None = None,
+    *,
+    warnings: list[str] | None = None,
 ) -> str:
     """Reescreve a pergunta como consulta técnica em inglês para o RAG.
 
@@ -257,7 +269,12 @@ def rewrite_rules_query(
 {question}"""
     try:
         query = provider.quick_chat(QUERY_REWRITE_PROMPT, content).strip()
-    except ProviderError:
+    except ProviderError as exc:
+        if warnings is not None:
+            warnings.append(
+                "A busca nas regras usou a pergunta original, sem tradução técnica; "
+                f"as regras citadas podem ser menos precisas. {exc}"
+            )
         return question
     # Uma linha curta em inglês; qualquer coisa fora disso indica falha do modelo.
     return query.splitlines()[0].strip() if query else question

@@ -34,9 +34,9 @@ decks de Commander. Ele tem dois modos:
    pip install -r requirements.txt
    ```
 
-2. (Opcional) Preencha o `.env` para uso solo — ou use **Configurações** na sidebar:
-   ao clicar em **Aplicar**, provedor e chave ficam em `data/ui_settings.json` e são
-   lembrados na próxima abertura (prioridade sobre o `.env`):
+2. (Opcional) Preencha o `.env` para uso solo e não redigitar a chave. A chave colada em
+   **Configurações** vale só para a sessão aberta e não é gravada em disco; o app lembra
+   apenas o provedor escolhido:
 
    ```
    LLM_PROVIDER=gemini        # ou "openai" ou "claude"
@@ -61,7 +61,7 @@ decks de Commander. Ele tem dois modos:
    streamlit run app.py
    ```
 
-5. Na tela inicial, escolha o provedor (Gemini, OpenAI ou Claude), cole a chave e clique em **Iniciar**.
+5. Na tela inicial, escolha o provedor (Gemini, OpenAI ou Claude), cole a chave (ou deixe vazio para usar a do `.env`) e clique em **Aplicar**.
    Só então o Juiz ou o Deckbuilder sobem. Depois, alterne os modos na sidebar; **⚙️ Configurações** reabre o popup.
 
 ## Modo Deckbuilder
@@ -81,7 +81,9 @@ Com budget, preços vêm só do LigaMagic (R$). Cartas sem preço BRL são sinal
 
 ## Compartilhar com pessoas próximas
 
-Cada visitante usa a **própria** chave na sidebar (não compartilhe a sua no `.env` do host).
+Cada visitante usa a **própria** chave em Configurações. Se houver chave no `.env` do host,
+qualquer visitante consegue usá-la, então deixe o `.env` sem chave ao compartilhar. As conversas
+salvas ainda são comuns a todos os visitantes.
 
 ### Na mesma rede (LAN)
 
@@ -121,7 +123,7 @@ Hospedagem gratuita da Streamlit a partir do GitHub. Boa para URL pública; o di
 #### Criar o app
 
 1. Em [share.streamlit.io](https://share.streamlit.io) → **New app**.
-2. Selecione o repositório, a branch (ex.: `main`) e o arquivo principal: `app.py`.
+2. Selecione o repositório, a branch `master` e o arquivo principal: `app.py`.
 3. **Deploy**.
 
 #### Secrets (opcional)

@@ -19,7 +19,6 @@ from services.config import (
     ConfigError,
     api_key_from_env,
     load_ui_defaults,
-    persisted_api_key,
     resolve_brl_price,
     save_ui_settings,
     settings_from_values,
@@ -160,10 +159,10 @@ def _session_settings_valid() -> bool:
 
 
 def _apply_settings(provider: str, api_key: str) -> None:
-    """Grava sessão + disco e libera o motor (Juiz/Deckbuilder)."""
+    """Guarda a chave na sessão e libera o motor (Juiz/Deckbuilder)."""
     st.session_state.llm_provider = provider
     st.session_state.api_key = api_key.strip()
-    save_ui_settings(provider, api_key.strip())
+    save_ui_settings(provider)
     st.session_state.app_ready = True
 
 
@@ -264,28 +263,22 @@ def _render_settings_form(*, submit_label: str) -> bool:
         "openai": "OpenAI API Key",
         "claude": "Anthropic API Key",
     }.get(provider, "API Key")
-    widget_key = f"ui_api_key_{provider}"
-    if widget_key not in st.session_state:
-        if provider == st.session_state.llm_provider and st.session_state.api_key:
-            st.session_state[widget_key] = st.session_state.api_key
-        else:
-            st.session_state[widget_key] = (
-                persisted_api_key(provider) or api_key_from_env(provider)
-            )
-
-    api_key = st.text_input(
+    # Chave em uso (desta sessão ou do .env) nunca volta para o campo: o valor
+    # iria para o navegador de quem abrir a página.
+    session_key = (
+        st.session_state.api_key if provider == st.session_state.llm_provider else ""
+    )
+    fallback_key = session_key or api_key_from_env(provider)
+    typed_key = st.text_input(
         key_label,
         type="password",
-        key=widget_key,
-        help="Ao confirmar, provedor e chave são lembrados em data/ui_settings.json (local).",
+        key=f"ui_api_key_{provider}",
+        placeholder="Já configurada; deixe vazio para manter" if fallback_key else "",
+        help="A chave fica só nesta sessão do navegador. Para não redigitar, use o .env.",
     )
+    api_key = typed_key.strip() or fallback_key
 
-    st.caption(
-        f"Pré-preenchido: `{provider}` · "
-        f"chave {'presente' if api_key.strip() else 'ausente'}"
-    )
-
-    submitted = st.button(submit_label, type="primary", use_container_width=True)
+    submitted = st.button(submit_label, type="primary", width="stretch")
     if submitted:
         try:
             settings_from_values(provider, api_key)
@@ -306,8 +299,8 @@ def open_settings_dialog() -> None:
     if _render_settings_form(submit_label="Aplicar"):
         st.rerun()
     st.caption(
-        "As preferências ficam em `data/ui_settings.json` (não versionado). "
-        "O `.env` continua como fallback."
+        "A chave não é gravada em disco: vale só para esta sessão. "
+        "Para uso pessoal, defina-a no `.env`."
     )
 
 
@@ -327,13 +320,13 @@ def _render_gate_shell() -> None:
             key="app_mode",
             label_visibility="collapsed",
         )
-        if st.button("⚙️ Configurações", use_container_width=True, key="gate_settings_btn"):
+        if st.button("⚙️ Configurações", width="stretch", key="gate_settings_btn"):
             st.session_state._open_setup_dialog = True
 
         st.header("Conversas")
         st.button(
             "Nova conversa",
-            use_container_width=True,
+            width="stretch",
             disabled=True,
             key="gate_new_conv",
         )
@@ -402,7 +395,7 @@ def render_mode_sidebar() -> str:
             key="app_mode",
             label_visibility="collapsed",
         )
-        if st.button("⚙️ Configurações", use_container_width=True):
+        if st.button("⚙️ Configurações", width="stretch"):
             open_settings_dialog()
 
         mode = st.session_state.app_mode
@@ -427,7 +420,7 @@ def _render_conversation_sidebar(conv_mode: str, prefix: str) -> None:
     id_key = f"{prefix}_conversation_id"
     messages_key = "judge_messages" if prefix == "judge" else "deckbuilder_messages"
 
-    if st.button("Nova conversa", key=f"{prefix}_new_conv", use_container_width=True):
+    if st.button("Nova conversa", key=f"{prefix}_new_conv", width="stretch"):
         if prefix == "deck":
             _bootstrap_deckbuilder_chat()
         else:
@@ -449,7 +442,7 @@ def _render_conversation_sidebar(conv_mode: str, prefix: str) -> None:
             if st.button(
                 ("● " if active else "") + label,
                 key=f"{prefix}_open_{conv.id}",
-                use_container_width=True,
+                width="stretch",
             ):
                 loaded = load_conversation(conv.id)
                 if loaded:
@@ -536,7 +529,7 @@ def render_assembled_deck_sidebar(assembled: list[dict]) -> None:
             data=export,
             file_name="azorius-deck.txt",
             mime="text/plain",
-            use_container_width=True,
+            width="stretch",
             key="deck_export_download",
         )
         with st.expander("Copiar (texto)", expanded=False):
@@ -883,10 +876,13 @@ def run_judge_mode(provider, settings) -> None:
     with st.chat_message("user"):
         _render_chat_markdown(question, card_preview=False)
 
+    aux_warnings: list[str] = []
     card_names = extract_card_names(question)
     if not card_names:
         with st.spinner("Identificando cartas citadas..."):
-            card_names = extract_card_names_llm(provider, question, history)
+            card_names = extract_card_names_llm(
+                provider, question, history, warnings=aux_warnings
+            )
 
     cards: list[dict] = []
     missing_cards: list[str] = []
@@ -897,7 +893,9 @@ def run_judge_mode(provider, settings) -> None:
 
     try:
         with st.spinner("Buscando nas Comprehensive Rules..."):
-            search_query = rewrite_rules_query(provider, question, history, cards)
+            search_query = rewrite_rules_query(
+                provider, question, history, cards, warnings=aux_warnings
+            )
             rules_context = query_rules(
                 collection, provider.embed, search_query, n_results=8
             )
@@ -906,6 +904,9 @@ def run_judge_mode(provider, settings) -> None:
         update_card_history(cards)
         render_cards_sidebar(st.session_state.card_history)
         return
+
+    for warning in aux_warnings:
+        st.warning(warning)
 
     with st.chat_message("assistant"):
         try:
