@@ -103,8 +103,8 @@ Vale no Juiz, nos Decks e na sala do juiz de mesa, também para convidados.
 
 - **Ditar:** toque no microfone do campo de mensagem, fale (até 90 segundos) e confirme. O texto aparece
   no campo para você conferir antes de enviar. A transcrição roda no computador do Azorius: não gasta
-  créditos nem manda áudio a terceiros. O primeiro ditado baixa o modelo (460 MB); com ele carregado, o
-  app usa cerca de 1 GB de memória. Nomes de cartas em inglês podem sair errados, menos os muito comuns e os já citados na conversa.
+  créditos nem manda áudio a terceiros. O primeiro ditado baixa o modelo (460 MB); depois
+  disso ele é carregado em segundo plano quando o app abre e ocupa cerca de 400 MB de memória. Nomes de cartas em inglês podem sair errados, menos os muito comuns e os já citados na conversa.
 - **Ouvir:** lê a resposta com a voz do aparelho. No Juiz lê o veredito e, se a explicação estiver
   aberta, ela também. Nos Decks pula as listas de cartas.
 

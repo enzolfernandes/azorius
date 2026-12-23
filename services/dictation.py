@@ -6,6 +6,7 @@ qualquer navegador. O modelo é baixado uma vez, no primeiro ditado.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import threading
 import wave
@@ -18,20 +19,26 @@ from services.config import DICTATION_DIR
 SAMPLE_RATE = 16_000
 # Cabe no server.maxUploadSize de .streamlit/config.toml (32 KB por segundo).
 MAX_SECONDS = 90
-MAX_CONTEXT_CARDS = 20
+MAX_CONTEXT_CARDS = 12
 
 _MODEL = "small"
 _MODEL_REVISION = "536b0662742c02347bc0e980a01041f333bce120"
 _MODEL_FILES = ("config.json", "tokenizer.json", "vocabulary.txt", "model.bin")
-# O Whisper escreve certo os nomes em inglês que já viu; sem esta lista,
-# "Smothering Tithe" vira "motorinhos". São cartas comuns em Commander.
+# O Whisper escreve certo o que já viu no contexto; sem ele, "Smothering Tithe" vira
+# "motorinhos" e "tomo dano" vira "tô mudando". Se o texto passar do limite, ele corta
+# o começo: por isso as cartas mais jogadas ficam no fim da lista.
 _COMMON_CARDS = (
-    "Sol Ring", "Arcane Signet", "Command Tower", "Swords to Plowshares", "Path to Exile",
-    "Counterspell", "Cyclonic Rift", "Rhystic Study", "Smothering Tithe", "Mystic Remora",
-    "Esper Sentinel", "Teferi's Protection", "Fierce Guardianship", "Lightning Greaves",
-    "Swiftfoot Boots", "Demonic Tutor", "Vampiric Tutor", "Blood Artist", "Ashnod's Altar",
-    "Beast Within", "Heroic Intervention", "Dockside Extortionist", "Lightning Bolt",
-    "Blasphemous Act", "Farewell", "Wrath of God",
+    "Wrath of God", "Farewell", "Blasphemous Act", "Dockside Extortionist", "Beast Within",
+    "Heroic Intervention", "Vampiric Tutor", "Fierce Guardianship", "Teferi's Protection",
+    "Esper Sentinel", "Mystic Remora", "Swiftfoot Boots", "Lightning Greaves", "Ashnod's Altar",
+    "Blood Artist", "Demonic Tutor", "Path to Exile", "Lightning Bolt", "Smothering Tithe",
+    "Rhystic Study", "Cyclonic Rift", "Swords to Plowshares", "Counterspell", "Command Tower",
+    "Arcane Signet", "Sol Ring",
+)
+_GAME_TERMS = (
+    "O jogador fala português: bloqueei, ataquei, tomo dano, conjurar mágica, pilha, gatilho, "
+    "exilar, sacrificar, comandante, planinauta, token indestrutível, fichas, trample, atropelar, "
+    "deathtouch, toque mortífero, vínculo com a vida."
 )
 
 _lock = threading.Lock()
@@ -75,9 +82,19 @@ def _samples(recording: bytes) -> np.ndarray:
 
 
 def _context(card_names: Iterable[str]) -> str:
-    # As cartas da conversa vão por último: se faltar espaço, o Whisper corta o começo.
     recent = list(dict.fromkeys(card_names))[:MAX_CONTEXT_CARDS]
-    return f"Magic: The Gathering, com cartas como {', '.join([*_COMMON_CARDS, *recent])}."
+    parts = [f"Magic: The Gathering, com cartas como {', '.join(_COMMON_CARDS)}.", _GAME_TERMS]
+    if recent:
+        parts.append(f"Cartas em jogo: {', '.join(recent)}.")
+    return " ".join(parts)
+
+
+def warm_up() -> None:
+    """Carrega o modelo antes do primeiro ditado, se ele já foi baixado."""
+    if is_installed():
+        # Uma falha aqui aparece para a pessoa quando ela ditar.
+        with contextlib.suppress(Exception), _lock:
+            _load_model()
 
 
 def transcribe(recording: bytes, card_names: Iterable[str] = ()) -> str:
