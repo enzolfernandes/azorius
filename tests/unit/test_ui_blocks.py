@@ -26,8 +26,8 @@ WALL = {"name": "Wall of Omens", "image_url": "https://img/wall.jpg"}
         ("Depende.", ("Depende", "", "")),
         # Formato pedido no prompt do juiz.
         (
-            "Planinauta, sim: 1 de dano basta.\n\n- Vale também com atropelar.\n\n📜 Regras: 702.2b",
-            ("Sim", "1 de dano basta.", "- Vale também com atropelar.\n\n📜 Regras: 702.2b"),
+            "Planinauta, sim: 1 de dano basta.\n\nPela regra 702.2b, ela é destruída.\n\nVale também com atropelar.",
+            ("Sim", "1 de dano basta.", "Pela regra 702.2b, ela é destruída.\n\nVale também com atropelar."),
         ),
         (
             "Planinauta, não tenho certeza: falta o texto da carta, mas o provável é que sim.",
