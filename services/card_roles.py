@@ -22,11 +22,11 @@ _TRIGGER = re.compile(r"\b(?:when|whenever|if)\b[^,.\n]*,")
 _PERMANENT = r"(?:creature|permanent|artifact|enchantment|planeswalker|land|nonland|battle)s?"
 
 _WIPE = re.compile(
-    r"\b(?:destroy|exile) (?:all|each) (?!cards?\b|graveyards?\b)"
+    r"\b(?:destroy|exile) (?:all|each) (?!cards?\b|(?:opponent['’]s )?graveyards?\b)"
     r"|\ball (?:other )?creatures get -"
     r"|\beach (?:other )?creature gets -"
-    r"|\bdamage to each (?:other )?creature\b"
-    r"|\breturn (?:all|each) [^.]*" + _PERMANENT + r"[^.]*owners?['’]"
+    r"|\bdamage to each (?:other )?creature\b(?! blocking)"
+    r"|\breturn (?:all|each) (?!(?:other )?cards?\b)[^.]*" + _PERMANENT + r"[^.]*owners?['’]"
     r"|\bdestroys? the rest\b|\bsacrifices? the rest\b"
 )
 _TARGETED = re.compile(
@@ -60,7 +60,11 @@ _OPPONENT_DRAWS = re.compile(r"\b(?:target opponent|each opponent|an opponent) (
 
 
 def _effects(card: dict[str, Any]) -> str:
-    text = _REMINDER.sub(" ", (card.get("oracle_text") or "").lower())
+    text = card.get("oracle_text") or ""
+    if "land" in (card.get("type_line") or "").partition("//")[2].lower():
+        # Mágica // terreno: o mana do verso é do terreno, não faz dela um ramp.
+        text = text.partition("\n---\n")[0]
+    text = _REMINDER.sub(" ", text.lower())
     return _TRIGGER.sub(" ", text)
 
 

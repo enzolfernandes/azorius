@@ -136,7 +136,8 @@ _THEMES: tuple[tuple[str, str, str, str, str], ...] = (
     ),
     (
         "discard", "descarte",
-        r"\bdiscards?\b|\bmadness\b",
+        # "Descarte um card: ..." é custo; não pede mais cartas que descartam.
+        r"\bdiscards?\b(?![^.:\n]*:)|\bmadness\b",
         r"\bdiscards? (?:a|two|their|your|that|x|one or more)\b|\bwhenever [^.]*discards?\b|\bmadness\b",
         '(o:"discards a card" or o:"whenever you discard" or o:"discard a card" or keyword:madness)',
     ),

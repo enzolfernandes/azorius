@@ -66,6 +66,30 @@ def test_prefetch_saves_individual_lookups(scryfall):
     assert len(scryfall.calls) == 1
 
 
+def test_card_whose_main_printing_has_no_price_uses_the_cheapest_one(scryfall):
+    archive = {"name": "Hedron Archive", "prices": {"usd": None}}
+    scryfall.replies = [
+        reply(payload={"data": [archive]}),
+        reply(payload={"data": [{"name": "Hedron Archive", "prices": {"usd": "0.23"}}]}),
+    ]
+    scryfall_api.prefetch_cards(["Hedron Archive"])
+    assert scryfall_api.fetch_card_market_info("Hedron Archive")["usd"] == 0.23
+    assert scryfall_api.fetch_card_market_info("Hedron Archive")["usd"] == 0.23
+    assert len(scryfall.calls) == 2
+
+
+def test_cheapest_price_ignores_other_cards_with_a_similar_face(scryfall):
+    scryfall.replies = [reply(payload={"data": [
+        {"name": "Naktamun Lorespinner // Wheel of Fortune", "prices": {"usd": "1.81"}},
+        {"name": "Wheel of Fortune", "prices": {"usd": "400.01"}},
+        # A mais barata às vezes só existe em foil.
+        {"name": "Expedition Map", "prices": {"usd": None, "usd_foil": "1.34"}},
+        {"name": "Zhulodok, Void Gorger", "prices": {"usd": None, "usd_foil": None}},
+    ]})]
+    names = ["Wheel of Fortune", "Expedition Map", "Zhulodok, Void Gorger"]
+    assert scryfall_api.cheapest_usd(names) == {"wheel of fortune": 400.01, "expedition map": 1.34}
+
+
 @pytest.fixture
 def ligamagic(monkeypatch, isolated_data_dir):
     monkeypatch.setattr(ligamagic_prices, "_paused_until", 0.0)

@@ -28,6 +28,7 @@ HEADERS = {
 RATE_LIMIT_DELAY = 0.5
 RATE_LIMIT_BLOCK_SECONDS = 30
 COLLECTION_BATCH = 75
+PRICE_BATCH = 20  # nomes por busca, para a consulta não passar do tamanho aceito
 CARD_CACHE_TTL = 60 * 60 * 12
 CARD_CACHE_MAX = 5000
 
@@ -230,6 +231,37 @@ def prefetch_cards(names: list[str]) -> None:
             return
         for card in cards:
             _remember(card)
+
+
+def cheapest_usd(names: list[str]) -> dict[str, float]:
+    """Preço da impressão mais barata, por nome em minúsculas.
+
+    A impressão que o Scryfall mostra por padrão às vezes não tem preço, mesmo
+    em cartas comuns. Nomes sem preço em nenhuma impressão ficam de fora.
+    """
+    prices: dict[str, float] = {}
+    pending = list(dict.fromkeys(name for name in names if name))
+    for start in range(0, len(pending), PRICE_BATCH):
+        batch = pending[start : start + PRICE_BATCH]
+        exact = " or ".join(f'!"{name}"' for name in batch)
+        response = _get(
+            SCRYFALL_SEARCH_URL,
+            {"q": f"game:paper prefer:usd-low ({exact})", "unique": "cards"},
+        )
+        if response is None or response.status_code != 200:
+            continue
+        try:
+            cards = response.json().get("data") or []
+        except ValueError:
+            continue
+        wanted = {name.lower() for name in batch}
+        for card in cards:
+            name, usd = (card.get("name") or "").lower(), _parse_usd(card)
+            if usd is None:
+                usd = _parse_usd(card, "usd_foil")
+            if name in wanted and usd is not None:
+                prices[name] = usd
+    return prices
 
 
 def _named_lookup(params: dict) -> dict | None:
@@ -468,9 +500,9 @@ def fetch_card_data(card_name: str, question: str | None = None) -> dict | None:
     }
 
 
-def _parse_usd(card: dict) -> float | None:
+def _parse_usd(card: dict, field: str = "usd") -> float | None:
     """Extrai o preço USD do payload Scryfall; None se indisponível."""
-    raw = (card.get("prices") or {}).get("usd")
+    raw = (card.get("prices") or {}).get(field)
     if raw is None or raw == "":
         return None
     try:
@@ -562,6 +594,11 @@ def fetch_card_market_info(name: str) -> dict | None:
     card = _lookup_card_raw(name)
     if card is None:
         return None
+    prices = card.get("prices")
+    if prices and prices.get("usd") is None:
+        # "" marca no cache que já procuramos e não há preço.
+        found = cheapest_usd([card.get("name", name)])
+        prices["usd"] = next(iter(found.values()), "")
     return {
         "name": card.get("name", name),
         "mana_cost": card.get("mana_cost", "") or "",

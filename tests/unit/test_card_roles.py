@@ -32,6 +32,14 @@ CARDS = [
     ("synergy", "Creature", "Whenever an opponent draws a card, this creature deals 1 damage to that player."),
     ("synergy", "Artifact", "Exile all cards from all graveyards."),
     ("land", "Land", "{T}: Add {C}."),
+    # Textos reais que a geração com dados do Scryfall classificou errado.
+    ("draw", "Artifact", "Whenever you discard a card, exile that card from your graveyard.\n{2}, {T}: Draw a card, then discard a card.\n{4}, {T}, Sacrifice this artifact: Return all cards exiled with this artifact to their owner's hand."),  # Bag of Holding
+    ("synergy", "Artifact — Vehicle", "{5}, Exile this Vehicle and four other artifact creatures you control: Create Mechtitan, a legendary 10/10 Construct artifact creature token. When that token leaves the battlefield, return all cards exiled with this Vehicle except this card to the battlefield tapped under their owners' control."),  # Mechtitan Core
+    ("draw", "Artifact", "When this artifact enters, exile target card from a graveyard.\n{T}, Sacrifice this artifact: Exile each opponent's graveyard.\n{1}, {T}, Sacrifice this artifact: Draw a card."),  # Soul-Guide Lantern
+    ("synergy", "Creature — Goblin", "Whenever another Goblin you control becomes blocked, sacrifice it. If you do, it deals 4 damage to each creature blocking it."),  # Ib Halfheart
+    ("synergy", "Artifact", "Imprint — Whenever a nontoken creature dies, you may exile that card. If you do, return each other card exiled with this artifact to its owner's graveyard."),  # Mimic Vat
+    ("board_wipe", "Instant", "Return all attacking creatures to their owner's hand."),  # Aetherize
+    ("synergy", "Creature — Djinn Monk // Land", "Pinnacle Monk: When this creature enters, return target instant or sorcery card from your graveyard to your hand.\n---\nMystic Peak: As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {R}."),
     ("draw", "Sorcery // Land", "Draw two cards."),
 ]
 

@@ -167,6 +167,22 @@ def test_colorless_commander_gets_wastes():
     assert size(selection) == 99 and set(selection.basics) == {"Wastes"}
 
 
+def test_colorless_commander_skips_rocks_that_need_a_color():
+    commander = {"name": "X", "color_identity": [], "type_line": "Legendary Creature — Eldrazi", "oracle_text": ""}
+    signet = card("Arcane Signet", rank=2, identity=(), type_line="Artifact",
+                  text="{T}: Add one mana of any color in your commander's color identity.")
+    names = {c.name for c in candidates_for([signet], commander)}
+    assert names == set()
+    assert {c.name for c in candidates_for([signet], ELVES)} == {"Arcane Signet"}
+
+
+def candidates_for(pool, commander):
+    return build_candidates(
+        pool, commander=commander, themes=[], bracket=3, game_changers=frozenset(),
+        estimate=lambda c: c["prices"]["usd"],
+    )
+
+
 def themes_of(type_line, text, name="Fulano, Teste"):
     return {t.key for t in commander_themes({"name": name, "type_line": type_line, "oracle_text": text})}
 
@@ -180,6 +196,10 @@ def test_themes_read_from_commander_text():
     assert "tribe:elf" not in themes_of("Legendary Creature — Elf", "Flying")
     assert "tribe:merfolk" in themes_of("Legendary Creature — Merfolk", "Other Merfolk you control get +1/+1.")
     assert themes_of("Legendary Creature — Bear", "") == set()
+    # Descartar como custo (Kozilek) não pede mais cartas que descartam.
+    assert "discard" not in themes_of("Legendary Creature — Eldrazi",
+                                      "Discard a card with mana value X: Counter target spell with mana value X.")
+    assert "discard" in themes_of("Legendary Creature — Rat", "Whenever an opponent discards a card, draw a card.")
 
 
 def test_synergy_ignores_reminder_text():
@@ -201,6 +221,7 @@ def fake_services(monkeypatch):
     monkeypatch.setattr(deck_engine, "fetch_commander", lambda name: dict(ELVES))
     monkeypatch.setattr(deck_engine, "is_valid_commander", lambda name: True)
     monkeypatch.setattr(deck_engine, "fetch_ligamagic_brl", lambda name: None)
+    monkeypatch.setattr(deck_engine, "cheapest_usd", lambda names: {})
     return monkeypatch
 
 
@@ -211,6 +232,21 @@ def test_engine_exports_100_cards_and_says_what_it_does_not_know(fake_services):
     assert sum(qty for _section, qty, _name in entries) == 100
     notes = " ".join(result["notes"])
     assert "tribo Elf" in notes and "estimados" in notes and "Game Changers" in notes
+
+
+def test_engine_looks_for_another_printing_when_price_is_missing(fake_services):
+    pool = make_pool()
+    pool[0]["prices"]["usd"] = None
+    asked = []
+
+    def cheapest(names):
+        asked.extend(names)
+        return {pool[0]["name"].lower(): 2.0}
+
+    fake_services.setattr(deck_engine, "search_cards", lambda query, max_cards=175: pool)
+    fake_services.setattr(deck_engine, "cheapest_usd", cheapest)
+    deck_engine.fetch_candidate_pool(dict(ELVES), [])
+    assert asked == [pool[0]["name"]] and pool[0]["prices"]["usd"] == 2.0
 
 
 def test_engine_errors_are_explicit(fake_services):

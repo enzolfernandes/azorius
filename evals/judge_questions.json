@@ -214,7 +214,7 @@
     "regras": [
       "603.3"
     ],
-    "trecho": "active player"
+    "trecho": "APNAP order"
   },
   {
     "pergunta": "Uma ficha (token) devolvida para a mão do dono continua existindo na mão?",
@@ -223,7 +223,7 @@
       "111.7",
       "704.5"
     ],
-    "trecho": "cease to exist"
+    "trecho": "ceases to exist"
   },
   {
     "pergunta": "Uma cópia de uma criatura copia também os marcadores +1/+1 dela?",

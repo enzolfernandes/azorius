@@ -127,6 +127,12 @@ def land_colors(card: dict[str, Any], identity: set[str]) -> set[str] | None:
     return produced & identity
 
 
+def _needs_commander_color(card: dict[str, Any]) -> bool:
+    """Arcane Signet e afins não dão mana nenhum com comandante incolor."""
+    text = (card.get("oracle_text") or "").lower()
+    return "color in your commander's color identity" in text
+
+
 def build_candidates(
     pool: list[dict[str, Any]],
     *,
@@ -153,6 +159,8 @@ def build_candidates(
         if any(limits[flag] == 0 for flag in flags):
             continue
         role = classify_role(card)
+        if not identity and _needs_commander_color(card):
+            continue
         synergy = synergy_score(card, themes)
         value = popularity(card)
         if role == LAND:

@@ -23,6 +23,7 @@ from .deck_selection import (
 from .deck_themes import Theme, commander_themes
 from .ligamagic_prices import fetch_ligamagic_brl
 from .scryfall_api import (
+    cheapest_usd,
     fetch_card_details,
     fetch_card_market_info,
     fetch_commander,
@@ -162,6 +163,10 @@ def fetch_candidate_pool(
             continue
         for card in cards:
             pool.setdefault(card["name"].lower(), card)
+    unpriced = [c["name"] for c in pool.values() if c["prices"]["usd"] is None]
+    for name, usd in cheapest_usd(unpriced).items():
+        if name in pool:
+            pool[name]["prices"]["usd"] = usd
     return list(pool.values()), failed
 
 
