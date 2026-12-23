@@ -24,7 +24,7 @@ SETS = [
     {"code": "fra", "name": "Reality Fracture", "released_at": "2026-10-02"},
 ]
 QUESTION = "Qual é considerada a melhor carta do secret lair de Duna?"
-PAGE = {"title": "Dune [Superdrop]\nreview", "url": "https://www.site.com/dune"}
+PAGE = {"title": "Dune [Superdrop]\nreview &amp; list", "url": "https://www.site.com/dune"}
 
 
 def card(name, *, printed_as="", released_at="2026-11-30", rank=None, is_new=False):
@@ -99,7 +99,7 @@ def test_recent_set_goes_to_the_judge_with_cards_and_sources():
     assert "Paul Atreides, Ducal Heir — {1}{W} Creature. Vigilance / Training" in prompt
     assert text == (
         "Planinauta, a Crysknife.\n\nFontes da web:\n"
-        "- [Dune Superdrop review](https://www.site.com/dune)"
+        "- [Dune Superdrop review & list](https://www.site.com/dune)"
     )
     assert not notes
 

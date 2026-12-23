@@ -8,6 +8,7 @@ Módulo puro: sem Streamlit.
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from collections.abc import Iterator
@@ -157,7 +158,8 @@ def _format_set(info: dict, cards: list[dict], total: int) -> str:
 def _format_sources(sources: list[dict]) -> str:
     lines = []
     for url, title in {s["url"]: s["title"] for s in sources}.items():
-        label = re.sub(r"[\[\]\s]+", " ", title).strip() or url
+        # O título vem como a página o escreveu, às vezes com "&amp;".
+        label = re.sub(r"[\[\]\s]+", " ", html.unescape(title)).strip() or url
         line = f"- [{label}]({url})"
         if WEB_LINK.fullmatch(line[2:]):
             lines.append(line)
