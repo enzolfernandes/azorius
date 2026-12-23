@@ -76,7 +76,7 @@ from services.vector_db import (
     initialize_db,
     query_rules,
 )
-from ui import access_panel, blocks, skins, table_panel, table_room, visitors
+from ui import access_panel, blocks, skins, speech, table_panel, table_room, visitors, voice
 from ui.rules import official_rules
 
 # Convenção da comunidade MTG: cartas citadas entre [[colchetes duplos]].
@@ -636,11 +636,13 @@ def _deck_reply_html(content: str, cards: list[dict], key: str) -> str:
 
     parsed = parse_decklist_text(content)
     if not parsed.has_structured_list:
-        return prose(content)
+        return prose(content) + speech.button(content)
     sections = [(block.title, _priced_deck_rows(block.cards)[0]) for block in parsed.blocks]
     entering = [r for title, rows in sections if not is_cut_section(title) for r in rows]
     parts = [
         prose(parsed.prose_before or ""),
+        # A lista fica de fora da leitura: seriam dezenas de nomes e preços.
+        speech.button(f"{parsed.prose_before or ''}\n{parsed.prose_after or ''}"),
         blocks.deck_list(sections, ids, columns=1),
         blocks.list_total(entering),
         prose(parsed.prose_after or ""),
@@ -684,13 +686,19 @@ def _last_user_message(messages: list[dict]) -> str | None:
     return None
 
 
+# Onde cada tela guarda as cartas da conversa, que ajudam o ditado a acertar nomes.
+_CONVERSATION_CARDS = {"judge": "card_history", "deck": "assembled_deck"}
+
+
 def _chat_controls(prefix: str, messages: list[dict]) -> str | None:
     """Campo de mensagem fixo no rodapé e botão para reenviar a última."""
     resend_slot = st.empty()
     with st.container(key="az-entrada"):
-        typed = st.chat_input(
+        known = st.session_state[_CONVERSATION_CARDS[prefix]]
+        typed = voice.chat_box(
             "Pergunte ao juiz" if prefix == "judge" else "Fale sobre o deck",
             key=f"{prefix}_chat_input",
+            card_names=[card["name"] for card in known],
         )
     pending = st.session_state.pending_chat_submit
     if pending and pending.get("prefix") == prefix:
@@ -1223,6 +1231,7 @@ def main() -> None:
     state = st.session_state
     st.html(f"<style>{skins.css(state.skin, state.skin_modes[state.skin])}</style>")
     st.html(MANA_SYMBOL_CSS)
+    voice.enable_reading()
 
     mode = render_topbar()
     if mode == MODE_SETTINGS:
