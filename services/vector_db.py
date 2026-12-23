@@ -106,6 +106,16 @@ def search_pieces(chunk: dict) -> dict[str, str]:
     return pieces
 
 
+def rule_texts(rules_text: str) -> dict[str, str]:
+    """Texto oficial por número, para consulta: "601.2" traz a regra inteira,
+    "601.2a" só a sub-regra."""
+    texts: dict[str, str] = {}
+    for chunk in parse_rules_chunks(rules_text):
+        texts.update(search_pieces(chunk))
+        texts[chunk["rule_number"]] = chunk["text"]
+    return texts
+
+
 def initialize_db(
     embed_fn: EmbedFn,
     rules_path: Path = RULES_FILE,

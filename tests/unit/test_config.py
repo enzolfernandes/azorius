@@ -8,7 +8,9 @@ import pytest
 
 from services.config import (
     ConfigError,
+    load_appearance,
     load_ui_defaults,
+    save_appearance,
     save_ui_settings,
     settings_from_values,
 )
@@ -50,6 +52,15 @@ class TestUiSettingsPersistence:
         )
         assert load_ui_defaults() == ("openai", "")
         assert "sk-antiga" not in settings_file.read_text(encoding="utf-8")
+
+    def test_provider_and_look_do_not_erase_each_other(self, isolated_data_dir, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "")
+        assert load_appearance() == (None, {})
+        save_ui_settings("openai")
+        save_appearance("fundo", {"fundo": "claro"})
+        save_ui_settings("openai")
+        assert load_ui_defaults()[0] == "openai"
+        assert load_appearance() == ("fundo", {"fundo": "claro"})
 
     def test_corrupt_json_falls_back_to_env(self, isolated_data_dir, monkeypatch):
         settings_file = isolated_data_dir / "ui_settings.json"

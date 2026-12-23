@@ -1,0 +1,16 @@
+# As cores e fontes de cada visual ficam em ui/skins.py; aqui só a base que o
+# Streamlit usa antes de o estilo carregar.
+[client]
+toolbarMode = "minimal"
+
+[theme.light]
+primaryColor = "#0B5FD0"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EDF3FC"
+textColor = "#10203A"
+
+[theme.dark]
+primaryColor = "#3D8BF2"
+backgroundColor = "#0C1A30"
+secondaryBackgroundColor = "#162A49"
+textColor = "#EAF1FC"

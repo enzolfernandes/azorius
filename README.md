@@ -36,7 +36,8 @@ decks de Commander. Ele tem três modos:
   - `table_host.py` / `funnel.py` — abrem e fecham o processo da sala e o link do Tailscale.
   - `access.py` — separa o dono da sala de quem chega pelo link.
 - `ui/` — telas do juiz de mesa: painel do dono (`table_panel.py`), processo da sala
-  (`table_server.py`) e chat (`table_room.py`).
+  (`table_server.py`) e chat (`table_room.py`). Também a aparência de tudo: cores, fontes e
+  ornamentos dos três visuais (`skins.py`) e os blocos de tela (`blocks.py`).
 - `scripts/setup_rules.py` — download automático do arquivo oficial de Regras Abrangentes (.txt).
 - `scripts/evaluate_judge.py` — roda essa medição (perguntas em `evals/judge_questions.json`).
 - `data/` — regras baixadas e banco vetorial persistente (gerados localmente).
@@ -50,8 +51,8 @@ decks de Commander. Ele tem três modos:
    ```
 
 2. (Opcional) Preencha o `.env` para uso solo e não redigitar a chave. A chave colada em
-   **Configurações** vale só para a sessão aberta e não é gravada em disco; o app lembra
-   apenas o provedor escolhido:
+   **Ajustes** vale só para a sessão aberta e não é gravada em disco; o app lembra
+   apenas o provedor e o visual escolhidos:
 
    ```
    LLM_PROVIDER=gemini        # ou "openai" ou "claude"
@@ -76,15 +77,24 @@ decks de Commander. Ele tem três modos:
    streamlit run app.py
    ```
 
-5. Na tela inicial, escolha o provedor (Gemini, OpenAI ou Claude), cole a chave (ou deixe vazio para usar a do `.env`) e clique em **Aplicar**.
-   Só então o Juiz ou o Deckbuilder sobem. Depois, alterne os modos na sidebar; **⚙️ Configurações** reabre o popup.
+5. Com a chave no `.env`, o app abre direto no Juiz. Sem ela, abre em **Ajustes**: escolha o
+   provedor (Gemini, OpenAI ou Claude), cole a chave e clique em **Aplicar**.
+
+## Telas e visual
+
+O menu tem **Juiz**, **Mesa**, **Decks** e **Ajustes**, no computador e no celular. No Juiz, toque no
+nome de uma carta para ver a arte e no número de uma regra para ler o texto oficial (em inglês).
+
+Em **Ajustes** há três visuais no tema da guilda Azorius: **Faixa azul**, **Fundo azul** e **Moldura
+de decreto**. Cada um tem cores claras, escuras ou iguais às do aparelho e lembra a própria escolha.
+A sala do juiz de mesa usa o visual escolhido, mas os convidados não têm acesso aos Ajustes.
 
 ## Modo Deckbuilder
 
-1. Selecione **Modo Deckbuilder** — escolha o fluxo: **Criar do zero**, **Melhorar lista** ou **Geração rápida**.
+1. Abra **Decks** e escolha o fluxo: **Criar do zero**, **Melhorar lista** ou **Geração rápida**.
 2. **Criar do zero**: briefing → pacotes pelo template (sinergia → ramp → draw → remoções → wipes → lands).
 3. **Melhorar lista**: importe um deck público pelo link do Archidekt ou cole a lista (Archidekt, Moxfield, Arena ou `Nx Nome`), audite gaps e peça upgrades. O que vier em `# Cortes` sai do deck.
-   Para levar o deck ao Archidekt, abra **Copiar para o Archidekt** na barra lateral e cole em *Import cards*.
+   Para levar o deck ao Archidekt, abra **Levar ao Archidekt** e cole em *Import cards*.
 4. **Geração rápida**: comandante, bracket e orçamento → lista escolhida em Python.
 
 ### Como a geração rápida escolhe
@@ -95,9 +105,8 @@ decks de Commander. Ele tem três modos:
 
 Template de composição (~99 cartas): terrenos 35–38, ramp 10–12, draw 10, remoções 10–12, board wipes 3–4, sinergia/tema 25–30.
 
-Listas com `# Categoria` aparecem em expanders; no Juiz, passe o mouse no nome da carta para o preview.
-No Deckbuilder, a sidebar **Lista do deck** acumula os pacotes sugeridos (com download).
-Conversas ficam em `data/conversations/`. Botão **↻ Repetir / próxima** reenvia a última mensagem.
+O deck em montagem aparece ao lado da conversa; no celular, alterne entre **Conversa** e **Deck**.
+Conversas ficam em `data/conversations/`. **Reenviar última mensagem** repete o último pedido.
 
 Preços estimados e cartas sem preço são sinalizados na tela.
 Em 23/12/2026 a LigaMagic barrava o app com verificação antirrobô, na nuvem e em casa, então na prática os preços são estimativas.
@@ -108,14 +117,14 @@ errou 21% por carta na mediana e somou 10% a mais no total. Cartas isoladas pode
 
 No computador onde o app roda:
 
-1. Escolha **Juiz de mesa**, diga seu nome e clique em **Abrir sala e link público**.
+1. Abra **Mesa**, diga seu nome e clique em **Abrir sala e link público**.
 2. Mande o link e o código aos convidados. Eles não instalam nada: digitam o código e um nome.
 3. Clique em **Abrir o chat** para entrar também. No fim, **Encerrar sala** tira o link do ar.
 
 O que protege a sua chave e as suas conversas:
 
 - **Processo separado:** o link alcança só a página da sala, em outra porta. O app principal
-  (Configurações, Deckbuilder, conversas salvas) não está nesse endereço.
+  (Ajustes, Decks, conversas salvas) não está nesse endereço.
 - **Link só durante o jogo:** ele cai quando a sala é encerrada, expira ou o app fecha.
 - **Código:** 10 erros em 10 minutos bloqueiam o endereço; 100 erros no total trancam a entrada.
 - **Gasto:** uma resposta por vez, limite de perguntas por sala e 100 por dia somando todas.
@@ -131,7 +140,7 @@ não mexe no que já estiver publicado em outras portas.
 
 Para uma mesa de jogo, use o **Juiz de mesa**, acima. Os caminhos abaixo abrem o app todo.
 
-Cada visitante usa a **própria** chave em Configurações. Se houver chave no `.env` do host,
+Cada visitante usa a **própria** chave em Ajustes. Se houver chave no `.env` do host,
 qualquer visitante consegue usá-la, então deixe o `.env` sem chave ao compartilhar. As conversas
 salvas ainda são comuns a todos os visitantes.
 
@@ -178,7 +187,7 @@ Hospedagem gratuita da Streamlit a partir do GitHub. Boa para URL pública; o di
 
 #### Secrets (opcional)
 
-Se quiser pré-preencher provedor/chave via ambiente (fallback da sidebar), em **App settings → Secrets**:
+Se quiser pré-preencher provedor/chave via ambiente (usado se ninguém digitar outra), em **App settings → Secrets**:
 
 ```toml
 LLM_PROVIDER = "gemini"
@@ -187,12 +196,12 @@ GOOGLE_API_KEY = "sua-chave"
 # ANTHROPIC_API_KEY = "..."
 ```
 
-Recomendado para demo: deixar a sidebar e cada visitante colar a **própria** chave (não exponha a sua nos Secrets se o app for público).
+Recomendado para demo: cada visitante colar a **própria** chave em Ajustes (não exponha a sua nos Secrets se o app for público).
 
 #### Depois do deploy
 
 1. Abra a URL `https://….streamlit.app`.
-2. Em **Configurações** (popup na sidebar), escolha o provedor, cole a chave e clique em **Aplicar**.
+2. Em **Ajustes**, escolha o provedor, cole a chave e clique em **Aplicar**.
 3. A **primeira** visita por provedor baixa/ingere o índice Chroma — pode levar vários minutos; não feche a aba.
 4. Push na branch redesploya o app.
 
@@ -215,7 +224,7 @@ O sistema identifica as cartas via LLM (aceita apelidos e nomes em português, t
 nome oficial em inglês). Se quiser forçar um nome exato, use [[colchetes duplos]] — eles têm
 prioridade e pulam a etapa de identificação.
 
-As imagens das cartas citadas aparecem na barra lateral e a resposta do juiz cita os números
+As cartas citadas aparecem junto da resposta, que abre com o veredito, e a resposta do juiz cita os números
 das regras oficiais usadas.
 
 ## Medir o juiz
