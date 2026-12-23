@@ -88,7 +88,7 @@ def test_own_computer_needs_no_password():
 def test_strangers_reach_only_the_entry_page(client, room, password):
     assert not reaches_app(client)
     page = client.get("/")
-    assert page.status_code == 200 and "Entrar como convidado" in page.text
+    assert page.status_code == 200 and "Código da sala" in page.text
     for path in ("/_stcore/health", "/static/index.js", "/media/a.txt", "/x", "/%2e/", "/;/"):
         answer = client.get(path)
         assert answer.status_code == 401 and "DENTRO" not in answer.text
@@ -130,6 +130,15 @@ def test_code_opens_only_the_room(room, password):
         lambda *a: Reply("Sim."), host_name="Enzo", question_limit=5, hours=1, daily=room._daily
     )
     assert not reaches_app(client)
+
+
+def test_entry_reopens_on_the_side_that_failed(password):
+    client = visitor()
+    guest, admin = 'id="convidado" checked', 'id="administrador" checked'
+    assert guest in client.get("/").text
+    failed = client.post("/entrar", data={"login": "Enzo", "senha": "errada-errada"}).text
+    assert admin in failed and guest not in failed
+    assert guest in client.post("/convidado", data={"codigo": "ABCD", "nome": "Ana"}).text
 
 
 def test_guest_without_room():

@@ -10,7 +10,9 @@ from __future__ import annotations
 import itertools
 import json
 import re
+from collections.abc import Iterable
 from datetime import datetime
+from pathlib import Path
 
 import streamlit as st
 
@@ -95,7 +97,7 @@ _BASIC_PRICE_ZERO = frozenset(
     {"Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes"}
 )
 
-st.set_page_config(page_title="Azorius", page_icon="⚖️", layout="wide")
+st.set_page_config(page_title="Azorius", page_icon=Path(__file__).with_name("icon.png"), layout="wide")
 
 
 @st.cache_resource(show_spinner="Preparando as regras. A primeira vez leva alguns minutos...")
@@ -729,6 +731,19 @@ def _render_judge_history() -> None:
         st.warning(note)
 
 
+def _show_while_written(chunks: Iterable[str]) -> str:
+    """Mostra a resposta chegando e devolve o texto completo."""
+    spot, answer, shown = st.empty(), "", ""
+    with st.spinner("O juiz está escrevendo a explicação..."):
+        for chunk in chunks:
+            answer += chunk
+            draft = blocks.judge_draft(_without_brackets(answer), popover_ids("escrevendo"))
+            if draft != shown:
+                spot.html(draft)
+                shown = draft
+    return answer
+
+
 def run_judge_mode(provider, settings) -> None:
     render_conversations(CONV_JUDGE, "judge")
     messages = st.session_state.judge_messages
@@ -797,7 +812,7 @@ def run_judge_mode(provider, settings) -> None:
         )
         with st.spinner("O juiz está analisando. Pode demorar um pouco..."):
             first_chunk = next(stream, "")
-        answer = st.write_stream(itertools.chain([first_chunk], stream))
+        answer = _show_while_written(itertools.chain([first_chunk], stream))
     except (VectorDBError, ProviderError) as exc:
         update_card_history(cards)
         st.error(str(exc))
