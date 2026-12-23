@@ -79,12 +79,14 @@ from services.providers import ProviderError, get_provider
 from services.rules_setup import effective_date
 from services.scryfall_api import fetch_card_data, fetch_card_image_url, fetch_card_market_info, prefetch_cards
 from services.vector_db import JUDGE_RULES, VectorDBError, initialize_db, query_rules
+from ui import table_panel
 
 # Convenção da comunidade MTG: cartas citadas entre [[colchetes duplos]].
 CARD_MENTION_PATTERN = re.compile(r"\[\[([^\[\]]+)\]\]")
 
 MODE_JUDGE = "Modo Juiz"
 MODE_DECKBUILDER = "Modo Deckbuilder"
+MODE_TABLE = "Juiz de mesa"
 _LEGACY_MODE_SETTINGS = "Configurações"
 _BASIC_PRICE_ZERO = frozenset(
     {"Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes"}
@@ -325,7 +327,7 @@ def _render_gate_shell() -> None:
         st.header("Modo")
         st.radio(
             "Escolha o modo",
-            options=[MODE_JUDGE, MODE_DECKBUILDER],
+            options=[MODE_JUDGE, MODE_DECKBUILDER, MODE_TABLE],
             key="app_mode",
             label_visibility="collapsed",
         )
@@ -400,7 +402,7 @@ def render_mode_sidebar() -> str:
         st.header("Modo")
         st.radio(
             "Escolha o modo",
-            options=[MODE_JUDGE, MODE_DECKBUILDER],
+            options=[MODE_JUDGE, MODE_DECKBUILDER, MODE_TABLE],
             key="app_mode",
             label_visibility="collapsed",
         )
@@ -1259,7 +1261,11 @@ def main() -> None:
     mode = render_mode_sidebar()
     provider, settings = resolve_provider()
 
-    if mode == MODE_DECKBUILDER:
+    if mode == MODE_TABLE:
+        table_panel.render(
+            settings, lambda: get_collection(settings.llm_provider, settings.api_key)
+        )
+    elif mode == MODE_DECKBUILDER:
         run_deckbuilder_mode(provider)
     else:
         run_judge_mode(provider, settings)

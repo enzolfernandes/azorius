@@ -17,6 +17,7 @@ Backlog e status. Itens `[x]` já estão no código.
 
 - [x] **Regras sempre atuais** — verificação semanal e reindexação só do que mudou.
 - [x] **Medição** — `scripts/evaluate_judge.py`.
+- [x] **Juiz de mesa** — sala com chat único, código de 4 letras e link pelo Tailscale Funnel.
 
 ## UX / interface
 
