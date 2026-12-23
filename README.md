@@ -35,6 +35,7 @@ senha, e o convidado só no juiz de mesa.
   - `llm_engine.py` — prompt do juiz, chat agentic do Deckbuilder e streaming.
   - `table_room.py` — sala do juiz de mesa: código, nomes, fila de perguntas e limites.
   - `table_judge.py` — resposta do juiz para a sala, com as mesmas etapas do Modo Juiz.
+  - `dictation.py` — ditado: gravação do microfone em texto, com o Whisper rodando no próprio PC.
   - `owner_login.py` — login e senha do dono, aparelhos conectados e limite de tentativas.
   - `public_link.py` / `funnel.py` — abrem e fecham o link do Tailscale junto com o app.
   - `access.py` — separa quem está no próprio PC de quem chega pelo link.
@@ -44,6 +45,7 @@ senha, e o convidado só no juiz de mesa.
   - `app_page.py` — Juiz, Decks e Ajustes; `access_panel.py` — ajustes do acesso externo.
   - `table_panel.py` / `table_room.py` — painel da mesa e o chat comum.
   - `skins.py` / `blocks.py` — cores, fontes, logo e ornamentos dos três visuais e os blocos de tela.
+  - `voice.py` / `speech.py` — campo de mensagem com microfone e o botão Ouvir.
 - `scripts/setup_rules.py` — download automático do arquivo oficial de Regras Abrangentes (.txt).
 - `scripts/evaluate_judge.py` — roda essa medição (perguntas em `evals/judge_questions.json`).
 - `data/` — regras baixadas e banco vetorial persistente (gerados localmente).
@@ -94,6 +96,19 @@ nome de uma carta para ver a arte e no número de uma regra para ler o texto ofi
 Em **Ajustes** há três visuais no tema da guilda Azorius: **Faixa azul**, **Fundo azul** e **Moldura
 de decreto**. Cada um tem cores claras, escuras ou iguais às do aparelho e lembra a própria escolha.
 A sala do juiz de mesa e a tela de entrada usam o visual escolhido, mas os convidados não têm acesso aos Ajustes.
+
+## Voz
+
+Vale no Juiz, nos Decks e na sala do juiz de mesa, também para convidados.
+
+- **Ditar:** toque no microfone do campo de mensagem, fale (até 90 segundos) e confirme. O texto aparece
+  no campo para você conferir antes de enviar. A transcrição roda no computador do Azorius: não gasta
+  créditos nem manda áudio a terceiros. O primeiro ditado baixa o modelo (460 MB); com ele carregado, o
+  app usa cerca de 1 GB de memória. Nomes de cartas em inglês podem sair errados, menos os muito comuns e os já citados na conversa.
+- **Ouvir:** lê a resposta com a voz do aparelho. No Juiz lê o veredito e, se a explicação estiver
+  aberta, ela também. Nos Decks pula as listas de cartas.
+
+O navegador só libera o microfone em endereço seguro: o link do Tailscale ou o próprio computador.
 
 ## Modo Deckbuilder
 

@@ -24,7 +24,7 @@ from services.table_room import (
     Room,
     RoomError,
 )
-from ui import blocks, skins, visitors
+from ui import blocks, skins, visitors, voice
 from ui.rules import official_rules
 
 REFRESH_SECONDS = 2
@@ -62,6 +62,7 @@ def render_as_guest() -> None:
         _render_end("A sala fechou.")
         return
     _render_top(f"Sala <b>{room.code}</b>")
+    voice.enable_reading()
     _render_chat(room, visitors.guest_token(), is_host=False)
 
 
@@ -82,8 +83,11 @@ def render_signed_out() -> None:
 
 def _render_chat(room: Room, token: str, *, is_host: bool) -> None:
     with st.container(key="az-entrada"):
-        question = st.chat_input(
-            "Pergunte ao juiz", max_chars=MAX_QUESTION_CHARS, key="table_question"
+        question = voice.chat_box(
+            "Pergunte ao juiz",
+            key="table_question",
+            card_names=[c["name"] for e in reversed(room.exchanges()) for c in e.cards],
+            max_chars=MAX_QUESTION_CHARS,
         )
     if question:
         try:

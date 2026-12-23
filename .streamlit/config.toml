@@ -8,7 +8,8 @@ showErrorDetails = "none"
 # Acesso externo só pelo link do Tailscale: nem a rede local alcança a porta.
 [server]
 address = "127.0.0.1"
-maxUploadSize = 1
+# Em MB. Só o ditado envia arquivo: 90 segundos de gravação ocupam 2,9 MB.
+maxUploadSize = 3
 # Recarregar código com o app aberto separaria as telas do portão; atualizar pede reabrir.
 fileWatcherType = "none"
 
