@@ -90,6 +90,7 @@ No Deckbuilder, a sidebar **Lista do deck** acumula os pacotes sugeridos (com do
 Conversas ficam em `data/conversations/`. Botão **↻ Repetir / próxima** reenvia a última mensagem.
 
 Preços estimados e cartas sem preço são sinalizados na tela.
+Em 23/12/2026 a LigaMagic barrava o app com verificação antirrobô, na nuvem e em casa, então na prática os preços são estimativas.
 
 ## Compartilhar com pessoas próximas
 

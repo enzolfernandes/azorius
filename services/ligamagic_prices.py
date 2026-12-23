@@ -131,11 +131,7 @@ def _extract_price_from_html(html: str) -> float | None:
             if parsed is not None:
                 return parsed
 
-    # Fallback: primeira ocorrência de R$ no texto visível.
-    for match in re.finditer(r"R\$\s*[\d.,]+", soup.get_text(" ", strip=True)):
-        parsed = _parse_brl_text(match.group(0))
-        if parsed is not None:
-            return parsed
+    # O primeiro "R$" solto da página pode ser frete ou outra carta: não serve.
     return None
 
 

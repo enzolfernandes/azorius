@@ -122,3 +122,8 @@ def test_ligamagic_price_is_cached(ligamagic):
     assert ligamagic_prices.fetch_ligamagic_brl("Opt") == 1234.5
     assert ligamagic_prices.fetch_ligamagic_brl("Opt") == 1234.5
     assert len(calls) == 1
+
+
+def test_loose_price_on_the_page_is_not_taken_as_the_card_price(ligamagic):
+    ligamagic(reply(text="<p>Frete a partir de R$ 9,90</p>"))
+    assert ligamagic_prices.fetch_ligamagic_brl("Opt") is None
