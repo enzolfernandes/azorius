@@ -1,12 +1,11 @@
 """Os três visuais do Azorius: cores, fontes e ornamentos.
 
 Módulo puro: monta CSS. Todos usam a mesma marcação (`ui/blocks.py`); o que muda
-é só o estilo. Os ornamentos (raios e arcos) são desenhos próprios.
+é só o estilo. O logo e os arcos são desenhos próprios.
 """
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from urllib.parse import quote
 
@@ -42,17 +41,16 @@ def _mask(width: int, height: int, body: str) -> str:
     return f'url("data:image/svg+xml,{quote(svg)}")'
 
 
-def _rays() -> str:
-    parts = ["<circle cx='150' cy='150' r='50'/><circle cx='150' cy='150' r='34'/>"]
-    for i in range(17):
-        angle, end = math.pi * i / 16, 145 if i % 2 else 112
-        x, y = math.cos(angle), math.sin(angle)
-        parts.append(
-            f"<path d='M{150 + 62 * x:.1f} {150 - 62 * y:.1f}"
-            f"L{150 + end * x:.1f} {150 - end * y:.1f}'/>"
-        )
-    return _mask(300, 150, f"<g stroke-width='3'>{''.join(parts)}</g>")
-
+# O símbolo da guilda em traço mínimo: triângulo aberto por um círculo, com um anel
+# no centro. `ui/icon.png`, o ícone da aba, é o mesmo desenho em branco sobre azul.
+_MARK = _mask(
+    64,
+    57,
+    "<path fill='#000' stroke='none' d='M32.0 2.0L43.5 21.7A19.2 19.2 0 0 0 20.5 21.7Z"
+    "M62.5 54.8L39.7 54.8A19.2 19.2 0 0 0 51.0 35.0Z"
+    "M1.5 54.8L12.9 35.0A19.2 19.2 0 0 0 24.3 54.8Z'/>"
+    "<circle cx='32' cy='37.2' r='11.5' stroke-width='5'/>",
+)
 
 _ARCHES = _mask(
     36,
@@ -64,17 +62,18 @@ _ARCHES = _mask(
 _FAIXA_CSS = """
 .az-verdict{border-radius:14px;overflow:hidden;background:var(--panel)}
 .az-verdict-top{position:relative;background:var(--accent);color:var(--on-accent);padding:14px 18px 16px}
-.az-verdict-top::after{content:"";position:absolute;right:-50px;bottom:0;width:260px;height:130px;background:currentColor;opacity:.18;-webkit-mask:var(--rays) center/contain no-repeat;mask:var(--rays) center/contain no-repeat}
+.az-verdict-top::after{content:"";position:absolute;right:14px;top:12px;bottom:12px;width:min(150px,38%);background:currentColor;opacity:.2;-webkit-mask:var(--mark) center/contain no-repeat;mask:var(--mark) center/contain no-repeat}
 .az-verdict-top b,.az-verdict-top p{position:relative;z-index:1}
+@media(max-width:640px){.az-verdict-top::after{width:58px;height:52px;bottom:auto}}
 .az-strip{padding:12px}
 .az-head{position:relative;overflow:hidden;background:var(--accent);color:var(--on-accent);border-radius:14px;padding:16px}
-.az-head::after{content:"";position:absolute;right:-40px;bottom:0;width:300px;height:150px;background:currentColor;opacity:.18;-webkit-mask:var(--rays) center/contain no-repeat;mask:var(--rays) center/contain no-repeat}
+.az-head::after{content:"";position:absolute;right:14px;top:14px;bottom:14px;width:min(170px,38%);background:currentColor;opacity:.13;-webkit-mask:var(--mark) center/contain no-repeat;mask:var(--mark) center/contain no-repeat}
 .az-head>*{position:relative;z-index:1}
 .az-list h4{border-bottom:2px solid var(--accent)}
 """
 
 _FUNDO_CSS = """
-.stApp::before{content:"";position:fixed;top:44px;left:50%;width:min(760px,150vw);aspect-ratio:2;transform:translateX(-50%);background:var(--link);opacity:.1;-webkit-mask:var(--rays) center/contain no-repeat;mask:var(--rays) center/contain no-repeat;pointer-events:none}
+.stApp::before{content:"";position:fixed;top:96px;left:50%;width:min(520px,84vw);aspect-ratio:64/57;transform:translateX(-50%);background:var(--link);opacity:.1;-webkit-mask:var(--mark) center/contain no-repeat;mask:var(--mark) center/contain no-repeat;pointer-events:none}
 .az-question{text-align:center}
 .az-verdict{display:flex;flex-direction:column}
 .az-verdict-top{order:2;background:var(--accent);color:var(--on-accent);border-radius:18px;padding:16px 18px;text-align:center}
@@ -94,7 +93,6 @@ _DECRETO_CSS = """
 .az-curve i{border-radius:9px 9px 0 0}
 @media(max-width:640px){
 .st-key-az-topo{top:auto!important;bottom:0;padding:4px 8px calc(6px + env(safe-area-inset-bottom))!important}
-.st-key-az-topo>:has(.az-brand){display:none!important}.st-key-az-topo>*{margin:0 auto}
 .st-key-az-entrada{bottom:calc(44px + env(safe-area-inset-bottom))!important}
 .block-container{padding-top:0!important;padding-bottom:190px!important}
 }
@@ -159,7 +157,9 @@ button [data-testid=stMarkdownContainer],button p,a[kind] [data-testid=stMarkdow
 button:focus-visible,summary:focus-visible{outline:3px solid var(--link)!important;outline-offset:2px}
 
 .st-key-az-topo{position:fixed;top:0;left:0;right:0;z-index:999980;width:auto!important;flex-wrap:nowrap!important;gap:8px;padding:8px max(16px,calc(50vw - 610px))!important;background:var(--bar)}
-.az-brand{color:var(--on-bar);font-weight:800;font-size:20px;line-height:1.1}
+.az-brand{display:flex;align-items:center;gap:9px;color:var(--on-bar);font-weight:800;font-size:20px;line-height:1.1}
+.az-brand::before{content:"";width:31px;height:28px;flex:none;background:currentColor;-webkit-mask:var(--mark) center/contain no-repeat;mask:var(--mark) center/contain no-repeat}
+@media(max-width:640px){.st-key-az-topo .az-brand{font-size:0}}
 .st-key-az-topo [role=radiogroup] button[role=radio]{border-color:transparent!important;background:transparent!important;color:var(--on-bar)!important;padding:0 11px!important;min-height:38px}
 .st-key-az-topo button[role=radio] *{color:inherit!important;font-size:15px;font-weight:600}
 .st-key-az-topo [role=radiogroup] button[role=radio][aria-checked=true]{background:var(--on-bar)!important;color:var(--bar)!important;border-radius:10px!important}
@@ -204,6 +204,8 @@ button[kind=tertiary]{color:var(--link)!important}
 .az-strip{display:flex;gap:8px}.az-strip>*{flex:1 1 0;min-width:0;max-width:170px}
 .az-text{font-size:16.5px;line-height:1.5;overflow-wrap:anywhere}.az-text p{margin:0 0 .8em}.az-text ul,.az-text ol{margin:.2em 0 .9em;padding-left:1.3em}.az-text li{margin:0 0 .4em}
 .az-text h1,.az-text h2,.az-text h3,.az-text h4{font-size:18.5px;margin:1em 0 .35em;padding:0}
+.az-more summary{display:flex;align-items:center;justify-content:space-between;min-height:46px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);font-size:16px;font-weight:600;cursor:pointer;list-style:none}.az-more summary::-webkit-details-marker{display:none}
+.az-more summary::after{content:"";width:9px;height:9px;margin:-5px 3px 0 0;border:solid var(--link);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}.az-more[open] summary::after{transform:rotate(225deg);margin-top:5px}.az-more[open] summary{margin-bottom:14px}
 .az-msg{width:fit-content;max-width:88%;padding:9px 13px;border-radius:14px;background:var(--panel);font-size:16px;line-height:1.45;overflow-wrap:anywhere}.az-msg small{display:block;font-size:13.5px;font-weight:700}
 .az-msg.mine{margin-left:auto;background:var(--mine);white-space:pre-line}.az-msg .az-text{font-size:16px}.az-msg .az-text>:last-child{margin-bottom:0}.az-msg .az-list{margin-top:12px}
 .az-msg summary{cursor:pointer;font-weight:600}
@@ -271,7 +273,7 @@ def colors_css(skin_id: str, mode: str) -> str:
     rules = [
         f'@import url("https://fonts.googleapis.com/css2?family={skin.font_url}&display=swap");',
         f":root{{{root}--font:{skin.font};--title-font:{skin.title_font};"
-        f"--rays:{_rays()};--arches:{_ARCHES}}}",
+        f"--mark:{_MARK};--arches:{_ARCHES}}}",
     ]
     if mode == AUTO:
         rules.append(

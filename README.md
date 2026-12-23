@@ -43,7 +43,7 @@ senha, e o convidado só no juiz de mesa.
   - `visitors.py` — quem está usando cada aba: dono, convidado ou ninguém.
   - `app_page.py` — Juiz, Decks e Ajustes; `access_panel.py` — ajustes do acesso externo.
   - `table_panel.py` / `table_room.py` — painel da mesa e o chat comum.
-  - `skins.py` / `blocks.py` — cores, fontes e ornamentos dos três visuais e os blocos de tela.
+  - `skins.py` / `blocks.py` — cores, fontes, logo e ornamentos dos três visuais e os blocos de tela.
 - `scripts/setup_rules.py` — download automático do arquivo oficial de Regras Abrangentes (.txt).
 - `scripts/evaluate_judge.py` — roda essa medição (perguntas em `evals/judge_questions.json`).
 - `data/` — regras baixadas e banco vetorial persistente (gerados localmente).
@@ -149,7 +149,7 @@ estiver ocupada) e não mexe no que já estiver publicado em outras portas.
 ## Juiz de mesa
 
 1. Com o link público ligado, abra **Mesa**, diga seu nome e clique em **Abrir sala**.
-2. Mande o link e o código aos convidados. Eles não instalam nada: escolhem **Entrar como convidado**,
+2. Mande o link e o código aos convidados. Eles não instalam nada: escolhem **Convidado**,
    digitam o código e um nome.
 3. Converse ali mesmo. No fim, clique em **Encerrar sala**.
 

@@ -11,7 +11,7 @@ import secrets
 
 import streamlit as st
 
-from services.card_preview import linkify_known_cards, popover_ids
+from services.card_preview import popover_ids
 from services.config import load_appearance
 from services.mana_symbols import MANA_SYMBOL_CSS
 from services.table_judge import CARD_MENTION
@@ -164,10 +164,7 @@ def _render_exchange(index: int, exchange: Exchange, *, me: str, is_host: bool) 
     elif not answer:
         st.caption("O juiz está consultando as regras...")
     elif exchange.status == ANSWERING:
-        writing = linkify_known_cards(
-            blocks.without_opening(answer), [], {}, popover_ids(f"mesa{index}")
-        )
-        st.html(blocks.reply(writing))
+        st.html(blocks.judge_draft(answer, popover_ids(f"mesa{index}")))
         st.caption("Escrevendo...")
     else:
         rules, _ = official_rules()
