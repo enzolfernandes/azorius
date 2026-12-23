@@ -6,7 +6,8 @@ decks de Commander. Ele tem dois modos:
 - **Modo Juiz** — RAG (Retrieval-Augmented Generation) sobre as Comprehensive Rules:
   cartas via Scryfall, resposta por LLM (Gemini, OpenAI ou Claude) com contexto recuperado.
 - **Modo Deckbuilder** — chat agentic em micro-passos, geração rápida (motor Python) ou
-  melhoria de lista colada. Orçamento em **R$ via LigaMagic** (mercado Brasil; sem USD).
+  melhoria de lista colada. Orçamento em **R$**: preço da LigaMagic ou, se ela não
+  informar, estimativa pela cotação fixa do dólar, sempre identificada como tal.
 
 ## Arquitetura
 
@@ -14,16 +15,20 @@ decks de Commander. Ele tem dois modos:
 - `services/` — módulos puros, sem nenhuma importação de Streamlit:
   - `config.py` — validação de provedor/chave (UI ou `.env`).
   - `providers.py` — factory de provedores (LLM + embeddings), ponto único de injeção de dependência.
-  - `rules_setup.py` — download automático das Comprehensive Rules quando o arquivo falta.
+  - `rules_setup.py` — download das Comprehensive Rules e verificação semanal de versão nova.
   - `scryfall_api.py` — consulta de cartas e pool Commander na API do Scryfall.
-  - `deck_engine.py` — motor autopilot, tools de preço/budget e export de lista.
+  - `deck_engine.py` — geração rápida (candidatas, preços, lista final) e tools de preço.
+  - `deck_selection.py` — nota das cartas, curva do bracket e troca para caber no orçamento.
+  - `deck_themes.py` / `card_roles.py` / `deck_brackets.py` — temas do comandante, função da carta e limites de bracket.
   - `decklist_parse.py` / `deck_upgrade.py` — parse de listas e auditoria de upgrade.
   - `ligamagic_prices.py` — preços BRL (cache em disco) com degradação elegante.
   - `mana_symbols.py` — `{C}`, `{W/U}`, `{T}` etc. → ícones SVG do Scryfall na UI.
   - `conversations.py` — persistência local de chats (Juiz / Deckbuilder).
   - `vector_db.py` — chunking das regras e persistência/consulta no ChromaDB.
+  - `judge_eval.py` — medição do juiz com perguntas de resposta conhecida.
   - `llm_engine.py` — prompt do juiz, chat agentic do Deckbuilder e streaming.
 - `scripts/setup_rules.py` — download automático do arquivo oficial de Regras Abrangentes (.txt).
+- `scripts/evaluate_judge.py` — roda essa medição (perguntas em `evals/judge_questions.json`).
 - `data/` — regras baixadas e banco vetorial persistente (gerados localmente).
 
 ## Setup
@@ -48,8 +53,8 @@ decks de Commander. Ele tem dois modos:
    Com Claude, o chat usa a API Anthropic; os embeddings do RAG são locais (MiniLM via
    Chroma), num índice separado — a primeira ingestão desse provedor pode demorar mais.
 
-3. As Comprehensive Rules são baixadas automaticamente na primeira execução se
-   `data/MagicCompRules.txt` não existir. Para baixar manualmente:
+3. As Comprehensive Rules são baixadas na primeira execução e conferidas uma vez por semana;
+   só as regras alteradas são reindexadas. Para conferir na hora:
 
    ```bash
    python scripts/setup_rules.py
@@ -68,8 +73,14 @@ decks de Commander. Ele tem dois modos:
 
 1. Selecione **Modo Deckbuilder** — escolha o fluxo: **Criar do zero**, **Melhorar lista** ou **Geração rápida**.
 2. **Criar do zero**: briefing → pacotes pelo template (sinergia → ramp → draw → remoções → wipes → lands).
-3. **Melhorar lista**: cole `Nx Nome`, audite gaps e peça upgrades no chat.
-4. **Geração rápida**: formulário (comandante + bracket + budget) → lista do motor Python.
+3. **Melhorar lista**: cole a lista (Moxfield, Arena ou `Nx Nome`), audite gaps e peça upgrades. O que vier em `# Cortes` sai do deck.
+4. **Geração rápida**: comandante, bracket e orçamento → lista escolhida em Python.
+
+### Como a geração rápida escolhe
+
+- **Nota da carta:** popularidade em Commander (Scryfall/EDHREC) mais sinergia com os temas e tribos lidos do texto do comandante.
+- **Bracket:** limita Game Changers, mana rápida, turnos extras e destruição de terrenos, e define a curva de mana. Combos de duas cartas não são detectados.
+- **Orçamento:** é só um limite. Se a soma passar, sai a carta que mais economiza por ponto perdido. Sem limite, não interfere.
 
 Template de composição (~99 cartas): terrenos 35–38, ramp 10–12, draw 10, remoções 10–12, board wipes 3–4, sinergia/tema 25–30.
 
@@ -77,7 +88,7 @@ Listas com `# Categoria` aparecem em expanders; no Juiz, passe o mouse no nome d
 No Deckbuilder, a sidebar **Lista do deck** acumula os pacotes sugeridos (com download).
 Conversas ficam em `data/conversations/`. Botão **↻ Repetir / próxima** reenvia a última mensagem.
 
-Com budget, preços vêm só do LigaMagic (R$). Cartas sem preço BRL são sinalizadas; o app não usa Scryfall USD no orçamento.
+Preços estimados e cartas sem preço são sinalizados na tela.
 
 ## Compartilhar com pessoas próximas
 
@@ -167,6 +178,19 @@ prioridade e pulam a etapa de identificação.
 
 As imagens das cartas citadas aparecem na barra lateral e a resposta do juiz cita os números
 das regras oficiais usadas.
+
+## Medir o juiz
+
+Com a chave no `.env`:
+
+```bash
+python scripts/evaluate_judge.py --limite 5   # teste curto
+python scripts/evaluate_judge.py              # todas as perguntas
+```
+
+O script mostra quantas vezes a regra certa foi encontrada, a resposta estava certa e o juiz citou
+regra que não recebeu. São duas chamadas de LLM por pergunta; os detalhes ficam em `data/evals/`.
+Perguntas cuja regra mudou no documento oficial saem da conta e são listadas.
 
 ## Minha contribuição e estado
 

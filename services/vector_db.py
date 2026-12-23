@@ -23,13 +23,16 @@ COLLECTION_NAME = "mtg_comprehensive_rules"
 # contexto completo de cada regra — melhor que chunks de tamanho fixo para
 # texto normativo.
 RULE_START_PATTERN = re.compile(r"^(\d{3}\.\d+)\.\s")
-SUBRULE_PATTERN = re.compile(r"^\d{3}\.\d+[a-z]\s")
+# Títulos de seção ("6. Spells, Abilities, and Effects", "601. Casting Spells").
+SECTION_TITLE_PATTERN = re.compile(r"^\d(?:\d{2})?\.\s")
 
 EmbedFn = Callable[[list[str]], list[list[float]]]
 
 # Alinhado ao lote de embedding dos providers (100): cada lote embedado é
 # gravado imediatamente no Chroma, então falhas de cota não perdem progresso.
 ADD_BATCH_SIZE = 100
+# Trechos de regra entregues ao juiz em cada pergunta.
+JUDGE_RULES = 8
 
 
 class VectorDBError(Exception):
@@ -69,12 +72,11 @@ def parse_rules_chunks(rules_text: str) -> list[dict]:
             flush()
             current_number = match.group(1)
             current_lines = [stripped]
-        elif current_number and (SUBRULE_PATTERN.match(stripped) or stripped):
+        elif SECTION_TITLE_PATTERN.match(stripped):
+            flush()
+        elif current_number and stripped:
+            # Sub-regras e exemplos. Linhas em branco não encerram o chunk.
             current_lines.append(stripped)
-        elif current_number and not stripped:
-            # Linha em branco separa regras; mantém o chunk atual aberto até
-            # a próxima regra numerada para não perder sub-regras.
-            continue
 
     flush()
     return chunks
@@ -87,36 +89,34 @@ def initialize_db(
 ) -> chromadb.Collection:
     """Abre (ou cria) a coleção persistente de regras.
 
-    Idempotente e retomável: cada lote é embedado e gravado imediatamente,
-    então uma falha no meio (ex.: cota de API) não perde o progresso — a
-    próxima execução ingere apenas as regras que ainda faltam.
+    Sincroniza com o arquivo: só regras novas ou com texto alterado são
+    embedadas, e as que sumiram do documento são apagadas. Cada lote é gravado
+    na hora, então uma falha no meio (ex.: cota de API) não perde o progresso.
     """
     client = chromadb.PersistentClient(path=str(persist_dir))
     collection = client.get_or_create_collection(
         name=COLLECTION_NAME, metadata={"hnsw:space": "cosine"}
     )
 
-    if not rules_path.exists():
+    try:
+        ensure_rules_file(rules_path)
+    except RulesDownloadError as exc:
         if collection.count() > 0:
             return collection
-        try:
-            ensure_rules_file(rules_path)
-        except RulesDownloadError as exc:
-            raise VectorDBError(
-                f"Arquivo de regras não encontrado em {rules_path} e o download "
-                f"automático falhou: {exc}. Execute 'python scripts/setup_rules.py' "
-                "ou baixe o .txt em https://magic.wizards.com/en/rules."
-            ) from exc
+        raise VectorDBError(
+            f"Arquivo de regras não encontrado em {rules_path} e o download "
+            f"automático falhou: {exc}. Execute 'python scripts/setup_rules.py' "
+            "ou baixe o .txt em https://magic.wizards.com/en/rules."
+        ) from exc
 
     rules_text = rules_path.read_text(encoding="utf-8")
     chunks = parse_rules_chunks(rules_text)
     if not chunks:
         raise VectorDBError("Nenhuma regra encontrada no arquivo — formato inesperado.")
 
-    existing_ids = set(collection.get(include=[])["ids"]) if collection.count() > 0 else set()
-    pending = [chunk for chunk in chunks if chunk["rule_number"] not in existing_ids]
-    if not pending:
-        return collection
+    stored = collection.get(include=["documents"])
+    existing = dict(zip(stored["ids"], stored["documents"] or []))
+    pending = [c for c in chunks if existing.get(c["rule_number"]) != c["text"]]
 
     for start in range(0, len(pending), ADD_BATCH_SIZE):
         batch = pending[start : start + ADD_BATCH_SIZE]
@@ -124,12 +124,16 @@ def initialize_db(
             embeddings = embed_fn([chunk["text"] for chunk in batch])
         except Exception as exc:
             raise VectorDBError(f"Falha ao gerar embeddings das regras: {exc}") from exc
-        collection.add(
+        collection.upsert(
             ids=[chunk["rule_number"] for chunk in batch],
             documents=[chunk["text"] for chunk in batch],
             embeddings=embeddings,
             metadatas=[{"rule_number": chunk["rule_number"]} for chunk in batch],
         )
+
+    removed = sorted(existing.keys() - {chunk["rule_number"] for chunk in chunks})
+    for start in range(0, len(removed), ADD_BATCH_SIZE):
+        collection.delete(ids=removed[start : start + ADD_BATCH_SIZE])
 
     return collection
 

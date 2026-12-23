@@ -1,0 +1,244 @@
+[
+  {
+    "pergunta": "Uma criatura indestrutível com resistência 0 vai para o cemitério?",
+    "resposta": "SIM",
+    "regras": [
+      "704.5"
+    ],
+    "trecho": "toughness 0 or less"
+  },
+  {
+    "pergunta": "Uma criatura indestrutível que sofreu dano letal é destruída?",
+    "resposta": "NÃO",
+    "regras": [
+      "702.12"
+    ],
+    "trecho": "indestructible"
+  },
+  {
+    "pergunta": "Um único ponto de dano de uma fonte com toque mortífero (deathtouch) basta para destruir uma criatura 5/5 comum?",
+    "resposta": "SIM",
+    "regras": [
+      "702.2",
+      "704.5"
+    ],
+    "trecho": "deathtouch"
+  },
+  {
+    "pergunta": "Minha criatura 5/5 com atropelar (trample) e toque mortífero foi bloqueada por uma 4/4. Posso atribuir 1 de dano ao bloqueador e 4 ao jogador?",
+    "resposta": "SIM",
+    "regras": [
+      "702.19",
+      "702.2"
+    ],
+    "trecho": "trample"
+  },
+  {
+    "pergunta": "Uma criatura sem ímpeto (haste) pode atacar no mesmo turno em que entrou em campo sob meu controle?",
+    "resposta": "NÃO",
+    "regras": [
+      "302.6"
+    ],
+    "trecho": "attack"
+  },
+  {
+    "pergunta": "Uma criatura com resistência a magia (hexproof) sobrevive a um efeito do oponente que destrói todas as criaturas, sem alvo?",
+    "resposta": "NÃO",
+    "regras": [
+      "702.11"
+    ],
+    "trecho": "hexproof"
+  },
+  {
+    "pergunta": "Uma criatura com proteção contra vermelho sofre dano de uma fonte vermelha?",
+    "resposta": "NÃO",
+    "regras": [
+      "702.16"
+    ],
+    "trecho": "protection"
+  },
+  {
+    "pergunta": "Posso dar alvo na minha própria criatura que tem manto (shroud)?",
+    "resposta": "NÃO",
+    "regras": [
+      "702.18"
+    ],
+    "trecho": "shroud"
+  },
+  {
+    "pergunta": "O ganho de vida do vínculo com a vida (lifelink) é uma habilidade desencadeada que usa a pilha?",
+    "resposta": "NÃO",
+    "regras": [
+      "702.15"
+    ],
+    "trecho": "lifelink"
+  },
+  {
+    "pergunta": "Uma criatura com alcance (reach) pode bloquear uma criatura com voar?",
+    "resposta": "SIM",
+    "regras": [
+      "702.17",
+      "702.9"
+    ],
+    "trecho": "reach"
+  },
+  {
+    "pergunta": "Atacar com uma criatura com vigilância faz com que ela seja virada?",
+    "resposta": "NÃO",
+    "regras": [
+      "702.20"
+    ],
+    "trecho": "vigilance"
+  },
+  {
+    "pergunta": "Uma criatura com golpe duplo (double strike) causa dano nas duas etapas de dano de combate?",
+    "resposta": "SIM",
+    "regras": [
+      "702.4"
+    ],
+    "trecho": "double strike"
+  },
+  {
+    "pergunta": "Uma criatura com ameaçar (menace) pode ser bloqueada por uma única criatura?",
+    "resposta": "NÃO",
+    "regras": [
+      "702.111"
+    ],
+    "trecho": "two or more creatures"
+  },
+  {
+    "pergunta": "Dois jogadores controlam, cada um, uma permanente lendária com o mesmo nome. A regra das lendas faz alguma delas ir para o cemitério?",
+    "resposta": "NÃO",
+    "regras": [
+      "704.5"
+    ],
+    "trecho": "legend rule"
+  },
+  {
+    "pergunta": "Em Commander, um jogador que sofreu 21 de dano de combate do mesmo comandante perde a partida?",
+    "resposta": "SIM",
+    "regras": [
+      "903.10"
+    ],
+    "trecho": "21 or more combat damage"
+  },
+  {
+    "pergunta": "Conjurar meu comandante da zona de comando pela segunda vez custa mais que na primeira?",
+    "resposta": "SIM",
+    "regras": [
+      "903.8"
+    ],
+    "trecho": "{2}"
+  },
+  {
+    "pergunta": "Posso usar uma carta com mana híbrido branco/azul num deck de Commander cujo comandante é só branco?",
+    "resposta": "NÃO",
+    "regras": [
+      "903.4",
+      "903.5"
+    ],
+    "trecho": "color identity"
+  },
+  {
+    "pergunta": "Se meu comandante iria para o cemitério, posso colocá-lo na zona de comando?",
+    "resposta": "SIM",
+    "regras": [
+      "903.9"
+    ],
+    "trecho": "command zone"
+  },
+  {
+    "pergunta": "Um oponente pode responder à ativação de uma habilidade de mana?",
+    "resposta": "NÃO",
+    "regras": [
+      "605.3"
+    ],
+    "trecho": "stack"
+  },
+  {
+    "pergunta": "Sem nenhum efeito adicional, posso jogar dois terrenos no meu turno?",
+    "resposta": "NÃO",
+    "regras": [
+      "305.2"
+    ],
+    "trecho": "one land"
+  },
+  {
+    "pergunta": "Uma mágica cujo único alvo ficou ilegal ainda resolve?",
+    "resposta": "NÃO",
+    "regras": [
+      "608.2"
+    ],
+    "trecho": "target"
+  },
+  {
+    "pergunta": "Um jogador que tenta comprar uma carta com o grimório vazio perde o jogo?",
+    "resposta": "SIM",
+    "regras": [
+      "104.3",
+      "704.5"
+    ],
+    "trecho": "library"
+  },
+  {
+    "pergunta": "Um jogador com 9 marcadores de veneno perde o jogo por causa deles?",
+    "resposta": "NÃO",
+    "regras": [
+      "104.3",
+      "704.5"
+    ],
+    "trecho": "poison counters"
+  },
+  {
+    "pergunta": "Uma permanente em campo com X no custo de mana tem valor de mana calculado com X igual a 0?",
+    "resposta": "SIM",
+    "regras": [
+      "202.3",
+      "107.3"
+    ],
+    "trecho": "X"
+  },
+  {
+    "pergunta": "Efeitos de substituição (replacement effects) usam a pilha?",
+    "resposta": "NÃO",
+    "regras": [
+      "614.1",
+      "614.4",
+      "614.5"
+    ],
+    "trecho": "replacement effect"
+  },
+  {
+    "pergunta": "Se habilidades desencadeadas minhas e do oponente disparam ao mesmo tempo no meu turno, as minhas resolvem por último?",
+    "resposta": "SIM",
+    "regras": [
+      "603.3"
+    ],
+    "trecho": "active player"
+  },
+  {
+    "pergunta": "Uma ficha (token) devolvida para a mão do dono continua existindo na mão?",
+    "resposta": "NÃO",
+    "regras": [
+      "111.7",
+      "704.5"
+    ],
+    "trecho": "cease to exist"
+  },
+  {
+    "pergunta": "Uma cópia de uma criatura copia também os marcadores +1/+1 dela?",
+    "resposta": "NÃO",
+    "regras": [
+      "707.2"
+    ],
+    "trecho": "counters"
+  },
+  {
+    "pergunta": "Uma criatura virada pode ser declarada como bloqueadora?",
+    "resposta": "NÃO",
+    "regras": [
+      "509.1"
+    ],
+    "trecho": "untapped"
+  }
+]

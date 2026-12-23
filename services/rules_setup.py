@@ -1,13 +1,16 @@
 """Download das Comprehensive Rules oficiais (Wizards).
 
-Usado pelo CLI (`scripts/setup_rules.py`) e pelo bootstrap do Chroma quando o
-arquivo ainda não existe (ex.: Streamlit Community Cloud, onde `data/` não
-está no Git).
+Usado pelo CLI (`scripts/setup_rules.py`) e pelo bootstrap do Chroma. A Wizards
+republica o documento a cada coleção com outro endereço, então a página oficial
+é conferida uma vez por semana; se algo falhar, vale a versão que já existe.
 """
 
 from __future__ import annotations
 
+import json
+import logging
 import re
+import time
 from pathlib import Path
 
 import requests
@@ -26,6 +29,15 @@ HEADERS = {
 }
 
 TXT_LINK_PATTERN = re.compile(r"MagicCompRules.*\.txt", re.IGNORECASE)
+
+
+CHECK_INTERVAL_SECONDS = 60 * 60 * 24 * 7
+# O documento tem milhares de regras; bem menos que isso é página de erro ou corte.
+MIN_RULES = 1000
+_RULE_LINE = re.compile(r"^\d{3}\.\d+[a-z]?\.? ", re.MULTILINE)
+_EFFECTIVE_DATE = re.compile(r"effective as of ([A-Z][a-z]+ \d{1,2}, \d{4})")
+
+logger = logging.getLogger(__name__)
 
 
 class RulesDownloadError(Exception):
@@ -56,7 +68,7 @@ def find_rules_txt_url() -> str:
 
 
 def download_rules(url: str, destination: Path) -> None:
-    """Baixa o .txt das regras e salva em UTF-8, removendo BOM se presente."""
+    """Baixa o .txt em UTF-8; só substitui o atual se o conteúdo for válido."""
     try:
         response = requests.get(url, headers=HEADERS, timeout=60)
         response.raise_for_status()
@@ -64,16 +76,50 @@ def download_rules(url: str, destination: Path) -> None:
         raise RulesDownloadError(f"Falha no download de {url}: {exc}") from exc
 
     text = response.content.decode("utf-8-sig", errors="replace")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if len(_RULE_LINE.findall(text)) < MIN_RULES:
+        raise RulesDownloadError(f"O arquivo em {url} não parece ser o das regras.")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(text, encoding="utf-8")
+    partial = destination.with_suffix(".part")
+    partial.write_text(text, encoding="utf-8")
+    partial.replace(destination)
 
 
-def ensure_rules_file(destination: Path = RULES_FILE) -> Path:
-    """Garante que MagicCompRules.txt existe; baixa da Wizards se faltar."""
-    if destination.exists() and destination.stat().st_size > 0:
+def effective_date(rules_text: str) -> str | None:
+    """Data de vigência escrita no próprio documento (ex.: "November 6, 2026")."""
+    match = _EFFECTIVE_DATE.search(rules_text[:5000])
+    return match.group(1) if match else None
+
+
+def _meta_path(rules_path: Path) -> Path:
+    return rules_path.with_suffix(".meta.json")
+
+
+def _read_meta(rules_path: Path) -> dict:
+    try:
+        data = json.loads(_meta_path(rules_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def ensure_rules_file(destination: Path = RULES_FILE, *, force_check: bool = False) -> Path:
+    """Garante o arquivo de regras e o atualiza quando a Wizards publica outro."""
+    exists = destination.exists() and destination.stat().st_size > 0
+    meta = _read_meta(destination)
+    if exists and not force_check:
+        if time.time() - float(meta.get("checked_at") or 0) < CHECK_INTERVAL_SECONDS:
+            return destination
+    try:
+        url = find_rules_txt_url()
+        if not exists or url != meta.get("url"):
+            download_rules(url, destination)
+    except RulesDownloadError as exc:
+        if not exists or force_check:
+            raise
+        logger.warning("Regras não atualizadas, usando as já baixadas: %s", exc)
         return destination
-    url = find_rules_txt_url()
-    download_rules(url, destination)
-    if not destination.exists() or destination.stat().st_size == 0:
-        raise RulesDownloadError(f"Download concluído, mas o arquivo está vazio: {destination}")
+    _meta_path(destination).write_text(
+        json.dumps({"url": url, "checked_at": time.time()}), encoding="utf-8"
+    )
     return destination

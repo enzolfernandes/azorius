@@ -14,6 +14,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from services.config import (
+    RULES_FILE,
     CHROMA_DIR,
     VALID_PROVIDERS,
     ConfigError,
@@ -74,8 +75,9 @@ from services.llm_engine import (
     rewrite_rules_query,
 )
 from services.providers import ProviderError, get_provider
+from services.rules_setup import effective_date
 from services.scryfall_api import fetch_card_data, fetch_card_image_url, fetch_card_market_info, prefetch_cards
-from services.vector_db import VectorDBError, initialize_db, query_rules
+from services.vector_db import JUDGE_RULES, VectorDBError, initialize_db, query_rules
 
 # Convenção da comunidade MTG: cartas citadas entre [[colchetes duplos]].
 CARD_MENTION_PATTERN = re.compile(r"\[\[([^\[\]]+)\]\]")
@@ -867,6 +869,10 @@ def run_judge_mode(provider, settings) -> None:
         st.error(str(exc))
         st.stop()
 
+    if RULES_FILE.exists():
+        date = effective_date(RULES_FILE.read_text(encoding="utf-8"))
+        st.caption(f"Comprehensive Rules em vigor desde: {date or 'data não encontrada'}.")
+
     if (
         st.session_state.pop("_hydrate_cards", False)
         and st.session_state.judge_messages
@@ -919,7 +925,7 @@ def run_judge_mode(provider, settings) -> None:
                 provider, question, history, cards, warnings=aux_warnings
             )
             rules_context = query_rules(
-                collection, provider.embed, search_query, n_results=8
+                collection, provider.embed, search_query, n_results=JUDGE_RULES
             )
     except VectorDBError as exc:
         st.error(str(exc))
