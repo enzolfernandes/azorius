@@ -219,6 +219,9 @@ button[kind=tertiary]{color:var(--link)!important}
 
 .st-key-az-entrada{position:fixed;bottom:0;left:var(--left);right:var(--edge);width:auto!important;z-index:99;background:var(--bg);padding:10px 0 calc(16px + env(safe-area-inset-bottom))}
 .az-anchor{scroll-margin-top:64px}
+.az-doing{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:16px}
+.az-doing::before{content:"";flex:none;box-sizing:border-box;width:18px;height:18px;border:2.5px solid var(--line);border-top-color:var(--link);border-radius:50%;animation:az-turn .9s linear infinite}
+@keyframes az-turn{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.az-doing::before{animation-duration:4s}}
 .az-verdict-top b{display:block;font:800 44px/1 var(--title-font),sans-serif;letter-spacing:-.02em;margin-bottom:8px}
 .az-verdict-top p{margin:0 auto;max-width:38em;text-wrap:balance;font-size:19px;line-height:1.35;font-weight:500}
 .az-verdict{display:flex;flex-direction:column;margin-bottom:14px}.az-verdict-top{order:2;padding:16px 18px;text-align:center}

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import time
 from datetime import date
 
 import pytest
 
-from services import prices
+from services import generation, prices
 from services.owner_login import OwnerLogin
 from services.public_link import PublicLink
 from ui import visitors
@@ -71,3 +72,18 @@ def fresh_visitors(monkeypatch, tmp_path):
     monkeypatch.setattr(visitors, "LINK", PublicLink())
     monkeypatch.setattr(visitors, "ROOM", None)
     monkeypatch.setattr(visitors, "current_role", lambda: visitors.OWNER)
+
+
+def wait_for_answers(app=None, timeout: float = 20):
+    """Espera as respostas em segundo plano; com `app`, redesenha a tela como o navegador faria."""
+    limit = time.monotonic() + timeout
+    while generation.any_running():
+        assert time.monotonic() < limit, "a resposta não terminou"
+        time.sleep(0.01)
+    return app.run() if app is not None else None
+
+
+@pytest.fixture(autouse=True)
+def no_answer_left_behind():
+    yield
+    wait_for_answers()

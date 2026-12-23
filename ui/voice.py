@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 import streamlit as st
 
@@ -38,9 +38,19 @@ def privacy_note() -> str:
 
 
 def chat_box(
-    placeholder: str, *, key: str, card_names: Iterable[str] = (), max_chars: int | None = None
-) -> str | None:
-    """Mensagem enviada. O que foi ditado volta ao campo, para conferir antes de enviar."""
+    placeholder: str,
+    *,
+    key: str,
+    on_text: Callable[[str], None],
+    card_names: Iterable[str] = (),
+    max_chars: int | None = None,
+    disabled: bool = False,
+) -> None:
+    """Campo de mensagem. O que foi ditado volta a ele, para conferir antes de enviar.
+
+    `on_text` recebe a mensagem antes de a tela ser redesenhada: um toque logo em
+    seguida não a perde.
+    """
     state = st.session_state
     dictated = state.pop(f"_dictated_{key}", None)
     if dictated:
@@ -48,11 +58,22 @@ def chat_box(
         state[key] = dictated["text"]
         if dictated["error"]:
             st.toast(dictated["error"], icon="⚠️")
-    sent = st.chat_input(placeholder, key=key, max_chars=max_chars, accept_audio=True)
-    if not sent:
-        return None
-    if sent.audio is None:
-        return sent.text or None
+
+    def submit() -> None:
+        sent = state[key]
+        if sent and sent.audio is None and sent.text:
+            on_text(sent.text)
+
+    sent = st.chat_input(
+        placeholder,
+        key=key,
+        max_chars=max_chars,
+        accept_audio=True,
+        disabled=disabled,
+        on_submit=submit,
+    )
+    if not sent or sent.audio is None:
+        return
 
     waiting = (
         "Preparando o ditado. Só na primeira vez, são 460 MB para baixar..."

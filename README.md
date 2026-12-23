@@ -64,6 +64,7 @@ Escreva a dúvida citando as cartas pelo nome, naturalmente:
 - **Conferir:** toque no nome de uma carta para ver a arte e no número de uma regra para ler o texto oficial, em inglês.
 - **Coleções, lançamentos e metagame:** perguntas como "qual a melhor carta do Secret Lair de Duna?" usam a lista de cartas do Scryfall e até 3 buscas na web, com as fontes no fim da explicação. Com o Gemini não há busca na web, só a lista.
 - **Dúvidas de regra** são respondidas sem a web.
+- **Sem esperar na tela:** a resposta continua se você trocar de aba, de visual ou fechar o navegador. Ela fica no histórico (☰), em **Gerando agora**, desde o começo. Vale também nos Decks. Só fechar o Azorius a interrompe; aí a conversa oferece **Tentar de novo**.
 
 **Acerto:** em 23/12/2026, com o Claude, o juiz acertou as 29 perguntas da medição e a busca achou a regra
 certa em 27. Foi uma rodada só, com perguntas de sim ou não; Gemini e OpenAI não foram medidos.
@@ -235,6 +236,7 @@ respostas está em `RESPONSE_STYLE`, no `services/llm_engine.py`. O que falta fa
   - `prices.py` — escolhe entre preço real e estimativa; dólar do dia com cache e reserva.
   - `mana_symbols.py` — `{C}`, `{W/U}`, `{T}` etc. → ícones SVG do Scryfall na UI.
   - `conversations.py` — persistência local de chats (Juiz / Deckbuilder).
+  - `generation.py` / `answers.py` — respostas em segundo plano, uma por conversa, e as etapas do Juiz e de cada fluxo dos Decks.
   - `vector_db.py` — índice das regras no ChromaDB: busca por sub-regra e devolve a regra inteira.
   - `judge_eval.py` — medição do juiz com perguntas de resposta conhecida.
   - `llm_engine.py` — prompt do juiz, chat agentic do Deckbuilder e streaming.

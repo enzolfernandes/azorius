@@ -329,5 +329,10 @@ def mana_curve(rows: list[dict]) -> str:
     return f'<div class="az-curve" role="img" aria-label="Curva de mana">{bars}</div>'
 
 
+def progress(text: str) -> str:
+    """Etapa de uma resposta em andamento."""
+    return f'<div class="az-doing" role="status">{html.escape(text)}</div>'
+
+
 def empty(title: str, text: str) -> str:
     return f'<div class="az-empty"><b>{html.escape(title)}</b>{html.escape(text)}</div>'

@@ -10,6 +10,7 @@ from itertools import groupby
 
 import streamlit as st
 
+from services import generation
 from services.conversations import (
     Conversation,
     age_label,
@@ -17,12 +18,15 @@ from services.conversations import (
     list_conversations,
     mentions,
     rename_conversation,
+    unanswered,
 )
 
 RENAME, DELETE = "Renomear", "Apagar"
 SEARCH_FROM = 8
 MAX_SHOWN = 50
 MAX_TITLE_CHARS = 80
+RUNNING_LABEL = "Gerando agora"
+REFRESH_SECONDS = 3
 
 MENU_BUTTON = (
     '<button type="button" class="az-menu" aria-label="Conversas" title="Conversas"></button>'
@@ -41,11 +45,24 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')root.classList.remov
 })()</script>"""
 
 
-@st.fragment
 def render(
     mode: str, current: str | None, open_one: Callable[[str], None], start_new: Callable[[], None]
 ) -> None:
     """Conversas de uma tela. `open_one` e `start_new` trocam a conversa aberta."""
+    # Só se atualiza sozinha enquanto houver o que acompanhar.
+    refresh = REFRESH_SECONDS if generation.any_running() else None
+    st.fragment(_render_drawer, run_every=refresh)(mode, current, open_one, start_new, refresh)
+
+
+def _render_drawer(
+    mode: str,
+    current: str | None,
+    open_one: Callable[[str], None],
+    start_new: Callable[[], None],
+    refresh: int | None,
+) -> None:
+    if refresh and not generation.any_running():
+        st.rerun()
     st.html(SCRIPT, unsafe_allow_javascript=True)
     with st.container(key="az-gaveta"):
         if st.button("Nova conversa", icon=":material/edit_square:", key="az-nova", width="stretch"):
@@ -67,16 +84,31 @@ def render(
                 st.caption("Nenhuma conversa encontrada.")
         elif not items:
             st.caption("Suas conversas aparecem aqui.")
-        for label, group in groupby(items[:MAX_SHOWN], key=lambda c: age_label(c.updated_at)):
+        busy = {c.id for c in items if generation.running(c.id)}
+        items.sort(key=lambda c: c.id not in busy)
+        groups = groupby(
+            items[:MAX_SHOWN],
+            key=lambda c: RUNNING_LABEL if c.id in busy else age_label(c.updated_at),
+        )
+        for label, group in groups:
             st.caption(label)
             for conv in group:
-                _render_row(conv, conv.id == current, open_one, start_new)
+                icon = None
+                if conv.id in busy:
+                    icon = "spinner"
+                elif unanswered(conv.messages):
+                    icon = ":material/error:"
+                _render_row(conv, conv.id == current, open_one, start_new, icon)
         if len(items) > MAX_SHOWN:
             st.caption(f"Mais {len(items) - MAX_SHOWN} na busca.")
 
 
 def _render_row(
-    conv: Conversation, is_current: bool, open_one: Callable[[str], None], start_new: Callable[[], None]
+    conv: Conversation,
+    is_current: bool,
+    open_one: Callable[[str], None],
+    start_new: Callable[[], None],
+    icon: str | None,
 ) -> None:
     state = st.session_state
     action, target = state.get("_conversation_action") or (None, None)
@@ -89,7 +121,11 @@ def _render_row(
     row = f"az-{'atual' if is_current else 'conversa'}-{conv.id}"
     with st.container(key=row, horizontal=True, vertical_alignment="center", gap=None):
         if st.button(
-            conv.title or "Conversa", key=f"az_abrir_{conv.id}", type="tertiary", width="stretch"
+            conv.title or "Conversa",
+            key=f"az_abrir_{conv.id}",
+            type="tertiary",
+            width="stretch",
+            icon=icon,
         ):
             open_one(conv.id)
             st.rerun()

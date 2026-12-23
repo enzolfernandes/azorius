@@ -83,18 +83,20 @@ def render_signed_out() -> None:
 
 
 def _render_chat(room: Room, token: str, *, is_host: bool) -> None:
-    with st.container(key="az-entrada"):
-        question = voice.chat_box(
-            "Pergunte ao juiz",
-            key="table_question",
-            card_names=[c["name"] for e in reversed(room.exchanges()) for c in e.cards],
-            max_chars=MAX_QUESTION_CHARS,
-        )
-    if question:
+    def ask(question: str) -> None:
         try:
             room.ask(token, question)
         except RoomError as exc:
             st.toast(str(exc), icon="⚠️")
+
+    with st.container(key="az-entrada"):
+        voice.chat_box(
+            "Pergunte ao juiz",
+            key="table_question",
+            card_names=[c["name"] for e in reversed(room.exchanges()) for c in e.cards],
+            max_chars=MAX_QUESTION_CHARS,
+            on_text=ask,
+        )
     _live_chat(room, token, is_host)
 
 

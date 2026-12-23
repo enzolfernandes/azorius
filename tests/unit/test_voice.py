@@ -43,7 +43,8 @@ def _box():
 
     from ui import voice
 
-    sent = voice.chat_box("Fale", key="box", card_names=["Sol Ring"], max_chars=40)
+    sent = st.session_state.setdefault("sent", [])
+    voice.chat_box("Fale", key="box", card_names=["Sol Ring"], max_chars=40, on_text=sent.append)
     st.text(f"enviado: {sent}")
 
 
@@ -89,9 +90,9 @@ def test_dictated_text_returns_to_the_field_instead_of_being_sent(dictate):
     app = dictate("Oi,", transcribe)
     assert heard == [(b"wav", ["Sol Ring"])]
     assert app.chat_input[0].proto.value == "Oi, posso bloquear com a Wall of Omens agora mesmo?"[:40]
-    assert app.text[0].value == "enviado: None"
+    assert app.text[0].value == "enviado: []"
     app.chat_input[0].set_value("Posso bloquear?").run()
-    assert app.text[0].value == "enviado: Posso bloquear?"
+    assert app.text[0].value == "enviado: ['Posso bloquear?']"
 
 
 def test_failed_dictation_warns_and_keeps_what_was_typed(dictate):
