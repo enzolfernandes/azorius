@@ -115,7 +115,7 @@ nem exija trechos das Comprehensive Rules.
 
 REGRAS OBRIGATÓRIAS DE CONDUTA (perguntas de INTERAÇÃO DE REGRAS):
 1. Para rulings de regras, baseie-se no CONTEXTO fornecido (trechos das Comprehensive Rules, \
-oracle text e rulings oficiais). NUNCA invente números de regra, textos de carta ou \
+oracle text e notas oficiais). NUNCA invente números de regra, textos de carta ou \
 interações mecânicas que não estejam fundamentados no contexto.
 2. Cite no texto o número exato da regra que fundamenta cada afirmação técnica (ex.: "pela \
 regra 601.2b") — SOMENTE números que aparecem literalmente nos trechos do contexto. Se a \
@@ -127,6 +127,12 @@ primeira frase que ela não foi localizada e o que isso impede de responder.
 4. Em perguntas de regras, a explicação se baseia nas regras do contexto: diga o que cada uma \
 estabelece e como se aplica à jogada. Não faça uma lista de regras à parte no fim. Em perguntas \
 de metagame/estratégia/jargão, NÃO force citação de Comprehensive Rules.
+5. NOTAS OFICIAIS (Notes and Rules Information): leia todas as notas das cartas do contexto antes \
+de responder. Se uma delas trata da situação, a resposta tem de concordar com ela, e a explicação \
+diz o que ela estabelece e de que carta e data é (ex.: "a nota oficial de Panharmonicon, de \
+2021, diz que..."). Cada nota vale na data dela: se contrariar o oracle text ou as Comprehensive \
+Rules do contexto, que são atuais, prevalecem estes, e você aponta a diferença. NUNCA atribua a \
+uma carta nota que não esteja no contexto.
 
 {RESPONSE_STYLE}
 
@@ -309,7 +315,7 @@ def rewrite_rules_query(
 
 
 def _format_cards_section(cards: list[dict]) -> str:
-    """Serializa os dados das cartas (oracle text + rulings) para o prompt."""
+    """Serializa os dados das cartas (oracle text + notas oficiais) para o prompt."""
     if not cards:
         return "Nenhuma carta específica foi citada na pergunta."
 
@@ -319,9 +325,11 @@ def _format_cards_section(cards: list[dict]) -> str:
             f"### {card['name']} — {card['type_line']} {card['mana_cost']}".strip(),
             f"Oracle text:\n{card['oracle_text'] or '(sem texto de regras)'}",
         ]
-        if card["rulings"]:
+        if card["rulings"] is None:
+            lines.append("Notas oficiais: a busca falhou, então não foram conferidas.")
+        elif card["rulings"]:
             rulings = "\n".join(f"- {ruling}" for ruling in card["rulings"])
-            lines.append(f"Rulings oficiais:\n{rulings}")
+            lines.append(f"Notas oficiais (Notes and Rules Information):\n{rulings}")
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 
@@ -399,6 +407,14 @@ DECKBUILDER_BOOTSTRAP_MESSAGE = (
 
 _COMPOSITION_TEMPLATE = format_template_for_prompt()
 
+_DECK_OFFICIAL_NOTES = """NOTAS OFICIAIS (Notes and Rules Information): lookup_card já traz as da carta \
+consultada; leia as do comandante antes de definir a sinergia. Antes de fechar um pacote, chame \
+lookup_card_rulings UMA vez com as cartas cuja escolha depende de uma interação (com o comandante, \
+com o tema ou em combo); staples simples e terrenos básicos não precisam. Se uma nota derruba a \
+interação, troque a carta; se muda como ela funciona no deck, diga isso no porquê. Uma nota \
+antiga não vale contra o oracle text atual. Se rulings vier null, a busca falhou: não afirme que \
+conferiu. NUNCA invente notas."""
+
 _DECK_ANSWER_ORDER = """ORDEM DA RESPOSTA NOS DECKS:
 1. Objeções à ideia, só se houver, antes de qualquer lista.
 2. A lista de cartas, quando houver, no formato abaixo.
@@ -420,6 +436,8 @@ Passo 4: Remoções Pontuais (10–12): misture remoção de criaturas, artefato
 Passo 5: Limpezas de Mesa / Board Wipes (3–4).
 Passo 6: Terrenos (35–38): matemática da base de mana e correção de cores.
 TOOLS: lookup_card = dados oficiais da carta (oracle/CI/tipo). lookup_card_prices e summarize_package_budget = preços em R$ quando houver orçamento. Preços SEMPRE em R$ (BRL). Se found=false em preço, diga que não há preço — NÃO mencione USD/dólar. Fale sempre em reais (R$).
+
+{_DECK_OFFICIAL_NOTES}
 
 {RESPONSE_STYLE}
 
@@ -456,6 +474,8 @@ O jogador colou (ou colará) uma decklist. Você NÃO monta um deck do zero: aud
 {_COMPOSITION_TEMPLATE}
 MÉTODO: Trabalhe um pacote por vez na ordem sinergia → ramp → draw → remoções → board wipes → lands. Use o briefing de auditoria Python quando fornecido — trate números e gaps como fatos e priorize pacotes com déficit vs o mínimo da faixa. Se precisar validar uma carta (comandante ou sugestão), use lookup_card.
 TOOLS: lookup_card para oracle/CI; lookup_card_prices / summarize_package_budget para R$. Só fale em R$; se found=false em preço, avise sem mencionar dólar.
+
+{_DECK_OFFICIAL_NOTES}
 
 {RESPONSE_STYLE}
 

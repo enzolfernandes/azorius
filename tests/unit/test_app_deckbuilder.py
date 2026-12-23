@@ -113,6 +113,7 @@ def test_archidekt_link_fills_the_upgrade_form(app, monkeypatch):
     )
     monkeypatch.setattr("services.archidekt.fetch_archidekt_deck", lambda link: deck)
     monkeypatch.setattr("services.deck_upgrade.fetch_commander", lambda name: dict(ELVES))
+    monkeypatch.setattr("services.deck_upgrade.fetch_card_rulings", lambda name: None)
     open_flow(app, "Melhorar lista")
     click(app, "Importar")
     assert app.text_area[0].value == deck.text
