@@ -100,3 +100,10 @@ def test_auxiliary_failures_are_reported():
     assert extract_card_names_llm(provider, "bolt?", warnings=warnings) == []
     assert rewrite_rules_query(provider, "bolt?", warnings=warnings) == "bolt?"
     assert len(warnings) == 2
+
+
+def test_tokenizers_version_works_with_chromadb():
+    """O chromadb chama estes métodos nos embeddings locais usados com o Claude."""
+    from tokenizers import Tokenizer
+
+    assert hasattr(Tokenizer, "enable_truncation") and hasattr(Tokenizer, "enable_padding")
