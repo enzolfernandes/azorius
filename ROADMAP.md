@@ -27,7 +27,7 @@ Backlog e status. Itens `[x]` já estão no código.
 
 ## UX / interface
 
-- [x] **Histórico de conversas** — JSON em `data/conversations/`; nova / retomar / apagar em **Conversas** (Juiz e Decks separados).
+- [x] **Histórico de conversas** — JSON em `data/conversations/`; gaveta ☰ com busca, renomear e apagar (Juiz e Decks separados).
 - [x] **Reenviar última mensagem** — botão que repete a última mensagem do usuário.
 - [x] **Três visuais da guilda Azorius** — Sova, Lyev e Jelenn, cada um claro, escuro ou igual ao aparelho; valem também na sala.
 - [x] **Celular** — menu sempre visível, resposta começa no veredito, deck e conversa alternados.
