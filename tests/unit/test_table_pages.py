@@ -1,4 +1,4 @@
-"""As telas: convidado na sala, dono na sala e acesso de fora nos Ajustes."""
+"""As telas: convidado na sala, dono na sala e acesso externo nos Ajustes."""
 
 from __future__ import annotations
 

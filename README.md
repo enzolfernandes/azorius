@@ -41,7 +41,7 @@ senha, e o convidado só no juiz de mesa.
 - `ui/` — telas, sem lógica de negócio:
   - `gate.py` — portão que roda antes do Streamlit: tela de entrada, senha e código da sala.
   - `visitors.py` — quem está usando cada aba: dono, convidado ou ninguém.
-  - `app_page.py` — Juiz, Decks e Ajustes; `access_panel.py` — ajustes do acesso de fora.
+  - `app_page.py` — Juiz, Decks e Ajustes; `access_panel.py` — ajustes do acesso externo.
   - `table_panel.py` / `table_room.py` — painel da mesa e o chat comum.
   - `skins.py` / `blocks.py` — cores, fontes e ornamentos dos três visuais e os blocos de tela.
 - `scripts/setup_rules.py` — download automático do arquivo oficial de Regras Abrangentes (.txt).
@@ -119,11 +119,11 @@ Em 23/12/2026 a LigaMagic barrava o app com verificação antirrobô, na nuvem e
 Numa amostra de 20 cartas colhida em 23/12/2026 (`evals/ligamagic_sample.csv`, menor preço da edição mostrada pela LigaMagic) a estimativa
 errou 21% por carta na mediana e somou 10% a mais no total. Cartas isoladas podem errar bem mais.
 
-## Acesso de fora
+## Acesso externo
 
 Uma vez, no computador onde o app roda:
 
-1. Abra **Ajustes → Acesso de fora** e crie um login e uma senha (pelo menos 10 caracteres).
+1. Abra **Ajustes → Acesso externo** e crie um login e uma senha (pelo menos 10 caracteres).
 2. Ligue **Link público ligado** e guarde o endereço que aparece. Ele se repete a cada vez que o app abre.
 
 No celular ou em outra rede, abra o endereço e entre com o login: o app inteiro aparece, e o aparelho
