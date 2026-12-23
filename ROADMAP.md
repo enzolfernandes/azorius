@@ -11,7 +11,11 @@ Backlog e status. Itens `[x]` já estão no código.
 - [x] **Template de composição** — faixas em `deck_composition.py` (lands 35–38, ramp 10–12, draw 10, removal 10–12, wipes 3–4, sinergia 25–30); prompts, gaps e autopilot.
 - [x] **Escolha por comandante, bracket e orçamento** — `deck_selection.py`.
 - [x] **Archidekt** — importar deck público pelo link e exportar para o *Import cards* (`archidekt.py`).
-- [ ] **Combos de duas cartas** — detectar para validar os brackets 1 a 3.
+- [x] **Mudar Bracket** — sobe ou baixa o bracket de um deck pronto, com o motivo de cada troca (`bracket_change.py`).
+- [x] **Combos de duas cartas** — detectados pelo Commander Spellbook no Mudar Bracket.
+- [x] **Ritmo do deck** — turno estimado, que separa o Bracket 1 do 2 (`deck_speed.py`).
+- [ ] **Ritmo na geração rápida** — hoje um deck pedido no Bracket 1 sai no ritmo do 2.
+- [ ] **Combos na geração rápida** — usar a mesma conferência nos brackets 1 a 3.
 
 ## Juiz
 

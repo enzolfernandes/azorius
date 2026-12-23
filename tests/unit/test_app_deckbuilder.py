@@ -134,3 +134,36 @@ def test_archidekt_link_fills_the_upgrade_form(app, monkeypatch):
     assert sections["Tymna the Weaver"] == ("Comandante", 1)
     assert sections["Forest"] == ("Land", 7)
     assert any("# Commander\n1x Tymna the Weaver" in block.value for block in app.code)
+
+
+def test_bracket_change_starts_from_a_paste_and_then_from_the_deck(app, monkeypatch):
+    calls = []
+
+    def fake_change(text, target, *, commander_name, budget):
+        calls.append((text, target, commander_name, budget))
+        out, into = ("Shock", "Opt") if len(calls) == 1 else ("Opt", "Ponder")
+        return {
+            "ok": True, "names": {}, "commanders": ["Elfa Líder"],
+            "answer": f"**Bracket 4 → {target}: 1 troca.**\n\n# Cortes\n1x {out}\n\n# Entradas\n1x {into}",
+        }
+
+    monkeypatch.setattr("services.bracket_change.change_bracket", fake_change)
+    open_flow(app, "Mudar Bracket")
+    app.text_area[0].set_value("14 Island\n1 Shock")
+    app.text_input(key="upgrade_commander").set_value("elfa")
+    click(app, "Ver trocas")
+    assert calls[0][1:] == (3, "elfa", 200.0)
+    deck = {c["name"]: c["section"] for c in app.session_state["assembled_deck"]}
+    assert deck == {"Island": "Deck", "Opt": "Entradas", "Elfa Líder": "Comandante"}
+
+    # Agora o deck é o da conversa: não há onde colar, nem comandante a informar.
+    assert not app.text_area and not any(t.key == "upgrade_commander" for t in app.text_input)
+    next(c for c in app.checkbox if "Sem limite" in c.label).check()
+    click(app, "Ver trocas")
+    assert "1x Elfa Líder" in calls[1][0] and "1x Opt" in calls[1][0]
+    assert calls[1][3] is None
+    assert {c["name"] for c in app.session_state["assembled_deck"]} == {"Island", "Ponder", "Elfa Líder"}
+    from services.deck_assembly import rebuild_from_messages
+
+    rebuilt = rebuild_from_messages(app.session_state["deckbuilder_messages"])
+    assert {c["name"] for c in rebuilt} == {"Island", "Ponder", "Elfa Líder"}

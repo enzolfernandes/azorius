@@ -23,6 +23,9 @@ EMBED_BATCH_SIZE = 100
 # Evita loops infinitos de function calling no Deckbuilder.
 MAX_TOOL_ROUNDS = 6
 
+# Teto de buscas na web por resposta: cada uma é cobrada à parte pelo provedor.
+MAX_WEB_SEARCHES = 3
+
 
 class ProviderError(Exception):
     """Falha na comunicação com a API do provedor de IA."""
@@ -52,7 +55,10 @@ class AIProvider(ABC):
     - `quick_chat`: tarefas mecânicas (extração de cartas, reescrita de
       consulta) — usa um modelo rápido/barato.
     - `chat_with_tools`: conversa com function calling (Deckbuilder agentic).
+    - `stream_research`: resposta com pesquisa na web, só onde `searches_web`.
     """
+
+    searches_web = False
 
     @abstractmethod
     def stream_chat(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
@@ -76,8 +82,18 @@ class AIProvider(ABC):
     ) -> str:
         """Chat com tools: executa tool_calls e devolve o texto final do assistente."""
 
+    def stream_research(
+        self, system_prompt: str, user_prompt: str, sources: list[dict]
+    ) -> Iterator[str]:
+        """Resposta em streaming com pesquisa na web.
+
+        Junta em `sources` as páginas citadas, como {"title", "url"}.
+        """
+        raise NotImplementedError
+
 
 class GeminiProvider(AIProvider):
+    # Sem pesquisa na web: os termos do Google exigem exibir o widget deles junto.
     RULING_MODEL = "gemini-3.8-flash"
     UTILITY_MODEL = "gemini-3.5-flash-lite"
     EMBED_MODEL = "gemini-embedding-001"
@@ -240,7 +256,9 @@ class OpenAIProvider(AIProvider):
     RULING_REASONING_EFFORT = "high"
     UTILITY_MODEL = "gpt-6-luna"
     UTILITY_REASONING_EFFORT = "none"
+    RESEARCH_REASONING_EFFORT = "medium"
     EMBED_MODEL = "text-embedding-3-small"
+    searches_web = True
 
     def __init__(self, api_key: str):
         from openai import OpenAI
@@ -262,6 +280,36 @@ class OpenAIProvider(AIProvider):
                 delta = chunk.choices[0].delta.content if chunk.choices else None
                 if delta:
                     yield delta
+        except Exception as exc:
+            raise _api_error("OpenAI", exc) from exc
+
+    def stream_research(
+        self, system_prompt: str, user_prompt: str, sources: list[dict]
+    ) -> Iterator[str]:
+        try:
+            # A pesquisa na web só existe na Responses API.
+            stream = self._client.responses.create(
+                model=self.RULING_MODEL,
+                reasoning={"effort": self.RESEARCH_REASONING_EFFORT},
+                instructions=system_prompt,
+                input=user_prompt,
+                tools=[{"type": "web_search"}],
+                max_tool_calls=MAX_WEB_SEARCHES,
+                store=False,
+                stream=True,
+            )
+            for event in stream:
+                if event.type == "response.output_text.delta":
+                    yield event.delta
+                elif event.type == "response.output_text.annotation.added":
+                    note = event.annotation
+                    if getattr(note, "type", None) == "url_citation":
+                        sources.append({"title": note.title or "", "url": note.url})
+                elif event.type == "error":
+                    raise ProviderError(f"Erro na API OpenAI: {event.message}")
+                elif event.type == "response.failed":
+                    detail = getattr(event.response.error, "message", "sem detalhe")
+                    raise ProviderError(f"Erro na API OpenAI: {detail}")
         except Exception as exc:
             raise _api_error("OpenAI", exc) from exc
 
@@ -390,10 +438,12 @@ class ClaudeProvider(AIProvider):
     RULING_MODEL = "claude-sonnet-5-6"
     UTILITY_MODEL = "claude-haiku-5-5"
     RULING_EFFORT = "high"
+    RESEARCH_EFFORT = "medium"
     # O limite inclui o raciocínio do modelo, além da resposta.
     RULING_MAX_TOKENS = 32000
     TOOLS_MAX_TOKENS = 16000
     UTILITY_MAX_TOKENS = 4096
+    searches_web = True
 
     def __init__(self, api_key: str):
         from anthropic import Anthropic
@@ -419,6 +469,43 @@ class ClaudeProvider(AIProvider):
                     if text:
                         yield text
                 self._raise_if_refused(stream.get_final_message())
+        except Exception as exc:
+            raise _api_error("Claude", exc) from exc
+
+    def stream_research(
+        self, system_prompt: str, user_prompt: str, sources: list[dict]
+    ) -> Iterator[str]:
+        thread: list[dict[str, Any]] = [{"role": "user", "content": user_prompt}]
+        try:
+            for _ in range(MAX_TOOL_ROUNDS):
+                with self._client.messages.stream(
+                    model=self.RULING_MODEL,
+                    max_tokens=self.RULING_MAX_TOKENS,
+                    system=system_prompt,
+                    output_config={"effort": self.RESEARCH_EFFORT},
+                    # Cada busca faz o modelo reler tudo; com cache, a releitura sai a 5% do preço.
+                    cache_control={"type": "ephemeral"},
+                    tools=[
+                        {
+                            "type": "web_search_20260318",
+                            "name": "web_search",
+                            "max_uses": MAX_WEB_SEARCHES,
+                            # Busca direta: cada trecho citado volta com a página de origem.
+                            "allowed_callers": ["direct"],
+                        }
+                    ],
+                    messages=thread,
+                ) as stream:
+                    yield from stream.text_stream
+                    final = stream.get_final_message()
+                self._raise_if_refused(final)
+                for block in final.content:
+                    for cited in getattr(block, "citations", None) or []:
+                        if getattr(cited, "type", None) == "web_search_result_location":
+                            sources.append({"title": cited.title or "", "url": cited.url})
+                if final.stop_reason != "pause_turn":
+                    return
+                thread.append({"role": "assistant", "content": final.content})
         except Exception as exc:
             raise _api_error("Claude", exc) from exc
 

@@ -15,6 +15,7 @@ import requests
 SCRYFALL_NAMED_URL = "https://api.scryfall.com/cards/named"
 SCRYFALL_SEARCH_URL = "https://api.scryfall.com/cards/search"
 SCRYFALL_COLLECTION_URL = "https://api.scryfall.com/cards/collection"
+SCRYFALL_SETS_URL = "https://api.scryfall.com/sets"
 REQUEST_TIMEOUT = 10
 NETWORK_RETRIES = 2
 
@@ -546,6 +547,12 @@ def _extract_mana_cost(card: dict) -> str:
     return (faces[0].get("mana_cost") or "") if faces else ""
 
 
+def _extract_power(card: dict) -> str | None:
+    """Poder impresso; nas cartas de duas faces, o da frente."""
+    faces = card.get("card_faces") or [{}]
+    return card.get("power") or faces[0].get("power")
+
+
 def _normalize_pool_card(card: dict) -> dict:
     """Normaliza uma carta Scryfall para o pipeline do Deckbuilder."""
     return {
@@ -559,9 +566,16 @@ def _normalize_pool_card(card: dict) -> dict:
         "image_url": _extract_image_url(card),
         "edhrec_rank": card.get("edhrec_rank"),
         "produced_mana": list(card.get("produced_mana") or []),
+        "power": _extract_power(card),
         # Campo fora da documentação; a busca is:gamechanger é a fonte principal.
         "game_changer": bool(card.get("game_changer")),
     }
+
+
+def fetch_pool_card(card_name: str) -> dict | None:
+    """Uma carta nos mesmos campos das buscas, para dar nota a listas prontas."""
+    card = _lookup_card_raw(card_name)
+    return None if card is None else _normalize_pool_card(card)
 
 
 def fetch_card_details(card_name: str) -> dict | None:
@@ -683,3 +697,86 @@ def search_cards(query: str, *, max_cards: int = 175) -> list[dict] | None:
     if response is not None and response.status_code == 404:
         return []
     return found or None
+
+
+# Todos os Secret Lair ficam numa coleção só, sem o nome de cada lançamento.
+SECRET_LAIR = "sld"
+SET_CARDS = 175
+SECRET_LAIR_CARDS = 350
+_SKIPPED_SET_TYPES = frozenset(
+    {"token", "memorabilia", "promo", "alchemy", "minigame", "treasure_chest", "vanguard"}
+)
+_sets_cache: dict[str, tuple[float, object]] = {}
+
+
+def _cached_set(key: str) -> object | None:
+    hit = _sets_cache.get(key)
+    return hit[1] if hit and time.time() - hit[0] <= CARD_CACHE_TTL else None
+
+
+def list_sets() -> list[dict]:
+    """Coleções de papel como {code, name, released_at}; [] se a API falhar."""
+    cached = _cached_set("")
+    if cached is not None:
+        return cached
+    response = _get(SCRYFALL_SETS_URL)
+    if response is None or response.status_code != 200:
+        return []
+    try:
+        data = response.json().get("data") or []
+    except ValueError:
+        return []
+    sets = [
+        {"code": s["code"], "name": s["name"], "released_at": s.get("released_at") or ""}
+        for s in data
+        if s.get("set_type") not in _SKIPPED_SET_TYPES and not s.get("digital")
+    ]
+    _sets_cache[""] = (time.time(), sets)
+    return sets
+
+
+def fetch_set_cards(code: str) -> tuple[list[dict], int] | None:
+    """Cartas de uma coleção e o total dela; None se a API falhar.
+
+    Vêm as mais usadas em Commander ou, no Secret Lair, as mais recentes, com teto
+    porque a lista vai inteira ao modelo. A impressão não vai para o cache de
+    cartas: o preço seria o dela.
+    """
+    cached = _cached_set(code)
+    if cached is not None:
+        return cached
+    recent = code == SECRET_LAIR
+    limit = SECRET_LAIR_CARDS if recent else SET_CARDS
+    params = {
+        "q": f"set:{code}",
+        "unique": "prints" if recent else "cards",
+        "order": "released" if recent else "edhrec",
+    }
+    response = _get(SCRYFALL_SEARCH_URL, params)
+    cards: list[dict] = []
+    while response is not None and response.status_code == 200:
+        try:
+            payload = response.json()
+        except ValueError:
+            return None
+        for raw in payload.get("data") or []:
+            face = (raw.get("card_faces") or [{}])[0]
+            cards.append(
+                {
+                    "name": raw.get("name", ""),
+                    "printed_as": raw.get("flavor_name") or face.get("flavor_name") or "",
+                    "mana_cost": _extract_mana_cost(raw),
+                    "type_line": raw.get("type_line", ""),
+                    "oracle_text": _extract_oracle_text(raw),
+                    "released_at": raw.get("released_at", ""),
+                    "rank": raw.get("edhrec_rank"),
+                    "is_new": not raw.get("reprint", True),
+                }
+            )
+        next_page = payload.get("next_page")
+        if len(cards) >= limit or not payload.get("has_more") or not next_page:
+            found = cards[:limit], payload.get("total_cards") or len(cards)
+            _sets_cache[code] = (time.time(), found)
+            return found
+        response = _get(next_page)
+    return None

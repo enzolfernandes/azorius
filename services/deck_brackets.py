@@ -1,7 +1,9 @@
 """Restrições oficiais de cada bracket de Commander.
 
-Fonte: anúncio da Wizards de 14/12/2026. Combos de duas cartas, vetados nos
-brackets 1 a 3, não são detectáveis pelo texto e viram aviso ao jogador.
+Fonte: anúncio da Wizards de 14/12/2026
+(https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-december-14-2026).
+Combos de duas cartas, vetados nos brackets 1 a 3, não são detectáveis pelo
+texto da carta: quem os encontra é o `spellbook.py`.
 """
 
 from __future__ import annotations
@@ -43,14 +45,17 @@ class BracketRules:
     fast_mana: int
     extra_turns: int
     land_denial: bool
+    two_card_combos: bool
+    # Turnos que a mesa espera jogar antes de alguém perder; None sem expectativa.
+    turns: int | None
 
 
 BRACKETS: dict[int, BracketRules] = {
-    1: BracketRules(0, 0, 1, False),
-    2: BracketRules(0, 0, 1, False),
-    3: BracketRules(3, 0, 1, False),
-    4: BracketRules(6, 3, _NO_LIMIT, False),
-    5: BracketRules(_NO_LIMIT, _NO_LIMIT, _NO_LIMIT, True),
+    1: BracketRules(0, 0, 1, False, False, 9),
+    2: BracketRules(0, 0, 1, False, False, 8),
+    3: BracketRules(3, 0, 1, False, False, 7),
+    4: BracketRules(6, 3, _NO_LIMIT, False, True, 5),
+    5: BracketRules(_NO_LIMIT, _NO_LIMIT, _NO_LIMIT, True, True, None),
 }
 
 

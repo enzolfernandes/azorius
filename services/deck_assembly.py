@@ -16,6 +16,7 @@ from services.decklist_parse import (
 # Mensagens do usuário que começam um deck novo na mesma conversa.
 AUTOPILOT_MARKER = "[Geração rápida]"
 UPGRADE_MARKER = "Quero melhorar esta lista"
+BRACKET_MARKER = "Quero mudar o bracket desta lista"
 
 
 def extract_entries_from_text(text: str) -> list[tuple[str, int, str]]:
@@ -106,7 +107,7 @@ def rebuild_from_messages(messages: list[dict]) -> list[dict]:
         if msg.get("role") == "user":
             if text.startswith(AUTOPILOT_MARKER):
                 assembled = []
-            elif text.startswith(UPGRADE_MARKER):
+            elif text.startswith((UPGRADE_MARKER, BRACKET_MARKER)):
                 assembled = merge_entries([], extract_entries_from_text(text))
         if msg.get("role") != "assistant":
             continue

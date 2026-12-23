@@ -133,6 +133,32 @@ def _needs_commander_color(card: dict[str, Any]) -> bool:
     return "color in your commander's color identity" in text
 
 
+def score_card(
+    card: dict[str, Any],
+    *,
+    identity: set[str],
+    themes: list[Theme],
+    flags: frozenset[str],
+    bonus: float = 0.0,
+    estimate: Callable[[dict[str, Any]], float | None] = lambda card: None,
+) -> Candidate:
+    """Função e nota de uma carta, sem conferir se ela cabe no deck."""
+    role = classify_role(card)
+    synergy = synergy_score(card, themes)
+    value = popularity(card)
+    if role == LAND:
+        colors = land_colors(card, identity) or set()
+        card = {**card, "deck_colors": sorted(colors)}
+        value += 0.2 * synergy
+        if len(identity) > 1:
+            value += 0.12 * len(colors)
+    else:
+        value += (SYNERGY_WEIGHT_THEME if role == SYNERGY else SYNERGY_WEIGHT_ROLE) * synergy
+    if "game_changers" in flags:
+        value += bonus
+    return Candidate(card, role, value, _spell_bucket(card), flags, estimate(card))
+
+
 def build_candidates(
     pool: list[dict[str, Any]],
     *,
@@ -141,8 +167,10 @@ def build_candidates(
     bracket: int,
     game_changers: frozenset[str],
     estimate: Callable[[dict[str, Any]], float | None],
+    game_changer_bonus: float | None = None,
 ) -> list[Candidate]:
     """Cartas dentro da identidade e do bracket, com função e nota."""
+    bonus = GAME_CHANGER_BONUS.get(bracket, 0.0) if game_changer_bonus is None else game_changer_bonus
     identity = {c.upper() for c in commander.get("color_identity") or []}
     limits = flag_limits(bracket)
     commander_key = (commander.get("name") or "").lower()
@@ -158,27 +186,14 @@ def build_candidates(
         flags = bracket_flags(card, game_changers)
         if any(limits[flag] == 0 for flag in flags):
             continue
-        role = classify_role(card)
         if not identity and _needs_commander_color(card):
             continue
-        synergy = synergy_score(card, themes)
-        value = popularity(card)
-        if role == LAND:
-            colors = land_colors(card, identity)
-            if colors is None:
-                continue
-            card = {**card, "deck_colors": sorted(colors)}
-            value += 0.2 * synergy
-            if len(identity) > 1:
-                value += 0.12 * len(colors)
-        else:
-            weight = SYNERGY_WEIGHT_THEME if role == SYNERGY else SYNERGY_WEIGHT_ROLE
-            value += weight * synergy
-        if "game_changers" in flags:
-            value += GAME_CHANGER_BONUS.get(bracket, 0.0)
-        result.append(
-            Candidate(card, role, value, _spell_bucket(card), flags, estimate(card))
+        candidate = score_card(
+            card, identity=identity, themes=themes, flags=flags, bonus=bonus, estimate=estimate
         )
+        if candidate.role == LAND and land_colors(card, identity) is None:
+            continue
+        result.append(candidate)
     result.sort(key=lambda c: (-c.value, c.name))
     return result
 
@@ -193,7 +208,9 @@ def role_quotas(slots: int) -> dict[str, int]:
     return quotas
 
 
-class _Builder:
+class DeckBuilder:
+    """Deck em montagem: aplica limites, curva e preço a cada entrada e saída."""
+
     def __init__(
         self,
         candidates: list[Candidate],
@@ -288,12 +305,12 @@ class _Builder:
             if self.allowed(new, old):
                 yield new
 
-    def fit_budget(self, budget: float) -> bool:
-        """Troca as cartas de pior custo-benefício até a soma caber."""
+    def fit_budget(self, budget: float, keep: frozenset[str] = frozenset()) -> bool:
+        """Troca as cartas de pior custo-benefício até a soma caber; `keep` fica."""
         while (excess := self.total() - budget) > 1e-9:
             best: tuple[float, Candidate, Candidate | None] | None = None
             for old in self.chosen:
-                if old.cost <= 0:
+                if old.cost <= 0 or old.name in keep:
                     continue
                 options: list[Candidate | None] = [
                     new for new in self._swaps(old) if new.cost < old.cost
@@ -382,7 +399,7 @@ def select_deck(
 ) -> Selection:
     """Monta as 99 cartas. `budget` None é sem limite."""
     identity = {c.upper() for c in commander.get("color_identity") or []}
-    builder = _Builder(
+    builder = DeckBuilder(
         candidates, bracket, identity, price_of, bracket_flags(commander, game_changers)
     )
     land_slots = BRACKET_CURVES[bracket][0]

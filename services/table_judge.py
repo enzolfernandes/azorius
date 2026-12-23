@@ -6,8 +6,9 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from .llm_engine import extract_card_names_llm, generate_judge_ruling, rewrite_rules_query
+from .llm_engine import extract_card_names_llm, rewrite_rules_query
 from .providers import AIProvider
+from .research import plan_research, stream_answer
 from .scryfall_api import fetch_card_data
 from .table_room import Answer, Reply
 from .vector_db import JUDGE_RULES, query_rules
@@ -41,11 +42,13 @@ def make_answer(provider: AIProvider, collection: Any) -> Answer:
             if c["rulings"] is None
         ]
 
+        research = plan_research(provider, question, history, warnings=warnings)
         query = rewrite_rules_query(provider, question, history, found, warnings=warnings)
         rules = query_rules(collection, provider.embed, query, n_results=JUDGE_RULES)
         text = ""
-        for chunk in generate_judge_ruling(
-            provider, found, rules, f"{author} pergunta: {question}", history, missing
+        for chunk in stream_answer(
+            provider, found, rules, f"{author} pergunta: {question}", history, missing,
+            research, warnings=warnings,
         ):
             text += chunk
             show(text)
