@@ -118,7 +118,8 @@ def _live_chat(room: Room, token: str, is_host: bool) -> None:
         st.html(
             blocks.empty(
                 "Qual é a dúvida?",
-                "Todos aqui veem as mesmas perguntas e respostas. Cite as cartas pelo nome.",
+                "Todos aqui veem as mesmas perguntas e respostas. Cite as cartas pelo nome. "
+                + voice.privacy_note(),
             )
         )
         return

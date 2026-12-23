@@ -326,6 +326,8 @@ def run_settings() -> None:
         st.info("Para começar, escolha quem responde e informe a chave de API.")
     st.header("Inteligência artificial")
     _render_ai_form()
+    st.header("Ditado")
+    st.caption(voice.engine_label())
     st.header("Aparência")
     _render_skin_picker()
     access_panel.render()

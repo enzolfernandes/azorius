@@ -6,13 +6,35 @@ from collections.abc import Iterable
 
 import streamlit as st
 
-from services import dictation
+from services import dictation, groq_speech
 from ui import speech
 
 
 def enable_reading() -> None:
     """Liga os botões Ouvir da página."""
     st.html(speech.SCRIPT, unsafe_allow_javascript=True)
+
+
+def engine_label() -> str:
+    """Onde o ditado vira texto agora, para os Ajustes."""
+    if not groq_speech.is_configured():
+        return (
+            "O áudio vira texto neste PC e não sai dele. Para acertar mais, crie uma chave "
+            "gratuita em https://console.groq.com/keys, coloque a linha `GROQ_API_KEY=...` no "
+            "arquivo `.env` e reabra o app. O áudio passa a ir para o Groq, inclusive o dos "
+            "convidados."
+        )
+    label = "O áudio vai para o Groq, que devolve o texto. Se ele falhar, este PC faz o ditado."
+    if groq_speech.problem():
+        label += f" No último ditado: {groq_speech.problem()}."
+    return label
+
+
+def privacy_note() -> str:
+    """Aviso para quem dita sem ver os Ajustes."""
+    if not groq_speech.is_configured():
+        return ""
+    return "O que você ditar vai para o Groq, um serviço externo, virar texto."
 
 
 def chat_box(
@@ -33,9 +55,9 @@ def chat_box(
         return sent.text or None
 
     waiting = (
-        "Escrevendo o que você ditou..."
-        if dictation.is_installed()
-        else "Preparando o ditado. Só na primeira vez, são 460 MB para baixar..."
+        "Preparando o ditado. Só na primeira vez, são 460 MB para baixar..."
+        if dictation.needs_download()
+        else "Escrevendo o que você ditou..."
     )
     spoken, error = "", ""
     with st.spinner(waiting):
