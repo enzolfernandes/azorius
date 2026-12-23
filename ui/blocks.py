@@ -17,6 +17,7 @@ from services.card_preview import (
     linkify_known_cards,
 )
 from services.mana_symbols import replace_mana_symbols_escaped
+from ui import speech
 
 # O prompt do juiz manda abrir toda resposta com esta palavra, para conferência.
 _OPENING = re.compile(r"^\s*Planinauta\s*,\s*", re.IGNORECASE)
@@ -97,8 +98,9 @@ def judge_answer(
     )
     strip = f'<div class="az-strip">{strip}</div>' if strip else ""
     if not (word or sentence):
-        return strip + linkify_known_cards(rest, cards, rules, ids)
-    top = _verdict(word, sentence, strip, ids)
+        return strip + linkify_known_cards(rest, cards, rules, ids) + speech.button(rest)
+    verdict = f"{word}. {sentence}" if word else sentence
+    top = _verdict(word, sentence, strip, ids) + speech.button(verdict, rest)
     if not rest:
         return top
     body = linkify_known_cards(rest, cards, rules, ids)

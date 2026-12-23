@@ -86,6 +86,7 @@ def test_guest_sees_nothing_but_the_room(be, owner_key):
     be("Ana")
     app = page()
     assert skins.css("fundo", "claro") in content(app)
+    assert "az-speak" in content(app) and app.chat_input[0].proto.accept_audio
     # Forjar o estado da tela não leva o convidado a outra parte do app.
     app.session_state["app_mode"] = "Configurações"
     app.run()

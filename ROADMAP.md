@@ -18,13 +18,14 @@ Backlog e status. Itens `[x]` já estão no código.
 - [x] **Regras sempre atuais** — verificação semanal e reindexação só do que mudou.
 - [x] **Medição** — `scripts/evaluate_judge.py`.
 - [x] **Juiz de mesa** — sala com chat único, código de 4 letras e link pelo Tailscale Funnel.
+- [x] **Voz no chat** — ditado transcrito no próprio PC e botão Ouvir nas respostas.
 - [x] **Acesso externo** — app inteiro pelo mesmo link, com login e senha; convidado só na sala.
 
 ## UX / interface
 
 - [x] **Histórico de conversas** — JSON em `data/conversations/`; nova / retomar / apagar em **Conversas** (Juiz e Decks separados).
 - [x] **Reenviar última mensagem** — botão que repete a última mensagem do usuário.
-- [x] **Três visuais da guilda Azorius** — Faixa azul, Fundo azul e Moldura de decreto, cada um claro, escuro ou igual ao aparelho; valem também na sala.
+- [x] **Três visuais da guilda Azorius** — Sova, Lyev e Jelenn, cada um claro, escuro ou igual ao aparelho; valem também na sala.
 - [x] **Celular** — menu sempre visível, resposta começa no veredito, deck e conversa alternados.
 - [x] **Cartas e regras ao toque** — arte ampliada e texto oficial da regra citada, sem JavaScript.
 

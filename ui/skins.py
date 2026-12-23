@@ -60,12 +60,7 @@ _ARCHES = _mask(
 )
 
 _FAIXA_CSS = """
-.az-verdict{border-radius:14px;overflow:hidden;background:var(--panel)}
-.az-verdict-top{position:relative;background:var(--accent);color:var(--on-accent);padding:14px 18px 16px}
-.az-verdict-top::after{content:"";position:absolute;right:14px;top:12px;bottom:12px;width:min(150px,38%);background:currentColor;opacity:.2;-webkit-mask:var(--mark) center/contain no-repeat;mask:var(--mark) center/contain no-repeat}
-.az-verdict-top b,.az-verdict-top p{position:relative;z-index:1}
-@media(max-width:640px){.az-verdict-top::after{width:58px;height:52px;bottom:auto}}
-.az-strip{padding:12px}
+.az-verdict-top{background:var(--accent);color:var(--on-accent);border-radius:14px}
 .az-head{position:relative;overflow:hidden;background:var(--accent);color:var(--on-accent);border-radius:14px;padding:16px}
 .az-head::after{content:"";position:absolute;right:14px;top:14px;bottom:14px;width:min(170px,38%);background:currentColor;opacity:.13;-webkit-mask:var(--mark) center/contain no-repeat;mask:var(--mark) center/contain no-repeat}
 .az-head>*{position:relative;z-index:1}
@@ -74,18 +69,14 @@ _FAIXA_CSS = """
 
 _FUNDO_CSS = """
 .stApp::before{content:"";position:fixed;top:96px;left:50%;width:min(520px,84vw);aspect-ratio:64/57;transform:translateX(-50%);background:var(--link);opacity:.1;-webkit-mask:var(--mark) center/contain no-repeat;mask:var(--mark) center/contain no-repeat;pointer-events:none}
-.az-question{text-align:center}
-.az-verdict{display:flex;flex-direction:column}
-.az-verdict-top{order:2;background:var(--accent);color:var(--on-accent);border-radius:18px;padding:16px 18px;text-align:center}
-.az-strip{order:1;justify-content:center;padding:4px 0 14px}
+.az-verdict-top{background:var(--accent);color:var(--on-accent);border-radius:18px}
 .az-list h4{border-bottom:1px solid var(--line)}
 """
 
 _DECRETO_CSS = """
 .block-container::before{content:"";display:block;height:30px;margin:0 calc(50% - 50vw);background:var(--accent);-webkit-mask:var(--arches) 50% 0 repeat-x;mask:var(--arches) 50% 0 repeat-x}
-.az-verdict{border:1.5px solid var(--accent);outline:1.5px solid var(--accent);outline-offset:-6px;padding:20px 18px 14px;text-align:center;background:radial-gradient(circle at 0 0,var(--accent) 11px,transparent 11.5px),radial-gradient(circle at 100% 0,var(--accent) 11px,transparent 11.5px),radial-gradient(circle at 0 100%,var(--accent) 11px,transparent 11.5px),radial-gradient(circle at 100% 100%,var(--accent) 11px,transparent 11.5px)}
+.az-verdict-top{border:1.5px solid var(--accent);outline:1.5px solid var(--accent);outline-offset:-6px;padding:20px 18px;background:radial-gradient(circle at 0 0,var(--accent) 11px,transparent 11.5px),radial-gradient(circle at 100% 0,var(--accent) 11px,transparent 11.5px),radial-gradient(circle at 0 100%,var(--accent) 11px,transparent 11.5px),radial-gradient(circle at 100% 100%,var(--accent) 11px,transparent 11.5px)}
 .az-verdict-top b{color:var(--link);font-size:54px;font-weight:400}
-.az-strip{justify-content:center;padding:14px 4px 2px}.az-strip>*{max-width:120px}
 .az-head h1,.az-list h4{font-weight:400;color:var(--link)}
 .az-list h4{font-family:var(--title-font);font-size:19px;border-bottom:1.5px solid var(--accent)}
 .az-list h4 span{font-family:var(--font)}
@@ -99,10 +90,12 @@ _DECRETO_CSS = """
 @media(min-width:641px){.block-container{padding-top:54px!important}}
 """
 
+# Nomes das três colunas do Senado Azorius. As chaves ficam como nasceram, porque é
+# por elas que o visual escolhido está salvo.
 SKINS: dict[str, Skin] = {
     "faixa": Skin(
-        label="Faixa azul",
-        description="Resposta numa faixa azul e deck em lista com preços.",
+        label="Sova",
+        description="Coluna dos juízes. Barra azul e deck em lista com preços.",
         default_mode=AUTO,
         light=("#FFFFFF", "#EDF3FC", "#CFE1FA", "#10203A", "#4A5C7A", "#C9D8EE",
                "#0B5FD0", "#FFFFFF", "#0B5FD0", "#0B5FD0", "#FFFFFF"),
@@ -114,8 +107,8 @@ SKINS: dict[str, Skin] = {
         css=_FAIXA_CSS,
     ),
     "fundo": Skin(
-        label="Fundo azul",
-        description="Azul na tela toda e deck em pilhas de cartas.",
+        label="Lyev",
+        description="Coluna da guarda. Azul na tela toda e deck em pilhas de cartas.",
         default_mode=DARK,
         light=("#D3E4FB", "#F3F8FF", "#A9CBF7", "#0A2A66", "#38558F", "#9DBCE8",
                "#0A2A66", "#FFFFFF", "#1246A0", "#D3E4FB", "#0A2A66"),
@@ -128,8 +121,8 @@ SKINS: dict[str, Skin] = {
         deck_as_images=True,
     ),
     "decreto": Skin(
-        label="Moldura de decreto",
-        description="Resposta em moldura, arcos no topo e menu embaixo no celular.",
+        label="Jelenn",
+        description="Coluna dos legisladores. Resposta em moldura, arcos no topo e menu embaixo no celular.",
         default_mode=LIGHT,
         light=("#FFFFFF", "#F1F5FB", "#D8E5FA", "#13244A", "#4A5B82", "#B9C9E8",
                "#1746A2", "#FFFFFF", "#1746A2", "#FFFFFF", "#1746A2"),
@@ -190,6 +183,9 @@ button[kind=tertiary]{color:var(--link)!important}
 [data-testid=stChatInput]:focus-within>div{border-color:var(--link)!important}
 [data-testid=stChatInput] button{background:var(--accent)!important;color:var(--on-accent)!important}[data-testid=stChatInput] button *{color:inherit}
 [data-testid=stChatInput] button:disabled{opacity:.45}
+[data-testid=stChatInput] button:is([data-testid=stChatInputMicButton],[data-testid=stChatInputCancelButton],[data-testid=stChatInputApproveButton]){width:38px!important;height:38px!important;border-radius:10px!important}
+[data-testid=stChatInput] button:is([data-testid=stChatInputMicButton],[data-testid=stChatInputCancelButton]){background:transparent!important;color:var(--link)!important}
+[data-testid=stChatInputMicButton] svg,[data-testid=stChatInputCancelButton] svg,[data-testid=stChatInputApproveButton] svg{width:22px!important;height:22px!important}
 [data-testid=stAlertContainer]{background:var(--panel)!important;border:1px solid var(--line)}[data-testid=stAlertContainer] *{color:var(--ink)!important}
 [data-testid=stSpinner] *{color:var(--ink)}
 [data-testid=stMetricValue]{color:var(--link);font:800 44px/1.1 var(--title-font),sans-serif;letter-spacing:.08em}
@@ -197,13 +193,16 @@ button[kind=tertiary]{color:var(--link)!important}
 
 .st-key-az-entrada{position:fixed;bottom:0;left:max(16px,calc(50vw - var(--page,820px)/2 + 16px));right:max(16px,calc(50vw - var(--page,820px)/2 + 16px));width:auto!important;z-index:99;background:var(--bg);padding:10px 0 calc(16px + env(safe-area-inset-bottom))}
 .az-anchor{scroll-margin-top:64px}
-.az-question{font-size:16.5px;line-height:1.4;color:var(--ink);padding:10px 0 2px;overflow-wrap:anywhere;white-space:pre-line}
+.az-question{text-align:center;font-size:16.5px;line-height:1.4;color:var(--ink);padding:10px 0 2px;overflow-wrap:anywhere;white-space:pre-line}
 .az-verdict-top b{display:block;font:800 44px/1 var(--title-font),sans-serif;letter-spacing:-.02em;margin-bottom:8px}
 .az-verdict-top p{margin:0;font-size:19px;line-height:1.35;font-weight:500}
-.az-verdict{margin-bottom:14px}
-.az-strip{display:flex;gap:8px}.az-strip>*{flex:1 1 0;min-width:0;max-width:170px}
+.az-verdict{display:flex;flex-direction:column;margin-bottom:14px}.az-verdict-top{order:2;padding:16px 18px;text-align:center}
+.az-strip{display:flex;gap:8px;justify-content:center;padding:4px 0 14px}.az-strip>*{flex:1 1 0;min-width:0;max-width:170px}
 .az-text{font-size:16.5px;line-height:1.5;overflow-wrap:anywhere}.az-text p{margin:0 0 .8em}.az-text ul,.az-text ol{margin:.2em 0 .9em;padding-left:1.3em}.az-text li{margin:0 0 .4em}
 .az-text h1,.az-text h2,.az-text h3,.az-text h4{font-size:18.5px;margin:1em 0 .35em;padding:0}
+.az-speak{all:unset;cursor:pointer;box-sizing:border-box;display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:10px;color:var(--link);font-size:15px;font-weight:600}.az-speak:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+.az-speak::before{content:"";width:0;height:0;border:solid transparent;border-width:6px 0 6px 10px;border-left-color:currentColor}.az-speak.on::before{width:10px;height:10px;border:0;background:currentColor;border-radius:2px}
+.az-msg .az-speak{margin:8px 0 2px;border-color:var(--muted)}
 .az-more summary{display:flex;align-items:center;justify-content:space-between;min-height:46px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);font-size:16px;font-weight:600;cursor:pointer;list-style:none}.az-more summary::-webkit-details-marker{display:none}
 .az-more summary::after{content:"";width:9px;height:9px;margin:-5px 3px 0 0;border:solid var(--link);border-width:0 2.5px 2.5px 0;transform:rotate(45deg)}.az-more[open] summary::after{transform:rotate(225deg);margin-top:5px}.az-more[open] summary{margin-bottom:14px}
 .az-msg{width:fit-content;max-width:88%;padding:9px 13px;border-radius:14px;background:var(--panel);font-size:16px;line-height:1.45;overflow-wrap:anywhere}.az-msg small{display:block;font-size:13.5px;font-weight:700}
