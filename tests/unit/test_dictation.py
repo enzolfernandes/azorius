@@ -68,3 +68,19 @@ def test_silence_and_broken_model_become_messages(whisper, monkeypatch):
     with pytest.raises(DictationError) as error:
         transcribe(recording())
     assert "segredo" not in str(error.value)
+
+
+def test_warm_up_never_downloads_nor_breaks_the_app(monkeypatch, tmp_path):
+    loads = []
+
+    def load():
+        loads.append(1)
+        raise OSError("sem memória")
+
+    monkeypatch.setattr(dictation, "_load_model", load)
+    monkeypatch.setattr(dictation, "DICTATION_DIR", tmp_path)
+    dictation.warm_up()
+    assert not loads
+    monkeypatch.setattr(dictation, "is_installed", lambda: True)
+    dictation.warm_up()
+    assert loads and not dictation._lock.locked()

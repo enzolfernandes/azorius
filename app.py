@@ -14,8 +14,11 @@ from contextlib import asynccontextmanager
 import streamlit as st
 from starlette.middleware import Middleware
 
+from services import dictation
 from ui import visitors
 from ui.gate import Gate
+
+WARM_UP_AFTER_SECONDS = 15
 
 
 @asynccontextmanager
@@ -25,9 +28,14 @@ async def _lifespan(_app: st.App) -> AsyncIterator[None]:
     if not st.get_option("server.headless"):
         address = f"http://127.0.0.1:{st.get_option('server.port')}"
         threading.Thread(target=webbrowser.open, args=(address,), daemon=True).start()
+    # Espera a tela abrir: carregar o ditado ocupa o processador por alguns segundos.
+    warm_up = threading.Timer(WARM_UP_AFTER_SECONDS, dictation.warm_up)
+    warm_up.daemon = True
+    warm_up.start()
     try:
         yield
     finally:
+        warm_up.cancel()
         visitors.LINK.stop()
 
 

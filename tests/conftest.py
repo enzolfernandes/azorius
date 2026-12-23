@@ -25,6 +25,14 @@ def no_set_list(monkeypatch):
     monkeypatch.setattr("services.research.list_sets", lambda: [])
 
 
+@pytest.fixture(autouse=True)
+def no_groq(monkeypatch):
+    """Nenhum teste manda áudio ao Groq, mesmo com a chave no .env."""
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    monkeypatch.setattr("services.groq_speech._paused_until", 0.0)
+    monkeypatch.setattr("services.groq_speech._problem", "")
+
+
 @pytest.fixture
 def isolated_data_dir(tmp_path, monkeypatch):
     """Redireciona DATA_DIR e caminhos derivados para um diretório temporário."""
