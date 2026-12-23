@@ -62,13 +62,33 @@ def test_answer_shows_verdict_card_and_rule_right_away(app, isolated_data_dir):
     app.chat_input[0].set_value(QUESTION).run()
     html = page(app)
     assert "<b>Não.</b>" in html and "Planinauta" not in html
-    assert html.count("https://img/wall.jpg") == 3  # miniatura, ampliada e no texto
+    assert html.count("https://img/wall.jpg") == 5  # miniatura e ampliada, na resposta e no histórico, e no texto
     assert "To propose the casting" in html
     saved = [json.loads(p.read_text(encoding="utf-8"))
              for p in (isolated_data_dir / "conversations").glob("*.json")]
     assert [c["name"] for c in saved[0]["card_history"]] == ["Wall of Omens"]
     # A conversa nova já aparece na lista, sem esperar a próxima pergunta.
     assert any(QUESTION[:20] in b.label for b in app.button)
+
+
+def test_each_answer_shows_only_its_own_cards_and_the_history_keeps_all(app, monkeypatch):
+    app.chat_input[0].set_value("Como funciona o Sol Ring?").run()
+
+    def ask_lotus(self, system, user):
+        cited = '"Black Lotus", "Sol Ring"' if "## RESPOSTA" in user else '"Black Lotus"'
+        return '{"cards": [%s]}' % cited
+
+    def compare(self, system, user):
+        yield "Planinauta, ela gera três manas. Diferente do Sol Ring, a Black Lotus é sacrificada."
+
+    monkeypatch.setattr(FakeProvider, "quick_chat", ask_lotus)
+    monkeypatch.setattr(FakeProvider, "stream_chat", compare)
+    app.chat_input[0].set_value("Como funciona a Black Lotus?").run()
+    bubble = next(e.proto.body for e in app.main if e.type == "html" and "três manas" in e.proto.body)
+    strip = bubble.split('class="az-strip"')[1].split("az-speak")[0]
+    assert "Black Lotus" in strip and "Sol Ring" not in strip
+    history = page(app).split('class="az-drawer"')[1].split("az-close")[0]
+    assert history.index("Black Lotus") < history.index("Wall of Omens")
 
 
 def test_failure_can_be_resent_without_duplicating_the_question(app, monkeypatch):
@@ -82,10 +102,26 @@ def test_failure_can_be_resent_without_duplicating_the_question(app, monkeypatch
     assert "<b>Não.</b>" in page(app)
 
 
-def test_deleting_a_conversation_takes_two_taps(app):
+def test_conversation_can_be_renamed_and_deleted(app, isolated_data_dir):
     app.chat_input[0].set_value(QUESTION).run()
-    next(b for b in app.button if b.label == "✕").click().run()
-    assert app.session_state["judge_messages"]
-    next(b for b in app.button if b.label == "Apagar?").click().run()
-    assert not app.session_state["judge_messages"]
+    saved = next((isolated_data_dir / "conversations").glob("*.json"))
+
+    def act(action):
+        app.session_state["_conversation_action"] = (action, saved.stem)
+        app.run()
+
+    def press(label):
+        next(b for b in app.button if b.label == label).click().run()
+
+    act("Renomear")
+    next(t for t in app.text_input if t.label == "Nome da conversa").set_value("Muralha")
+    press("Salvar")
+    # O nome escolhido sobrevive à próxima pergunta.
+    app.chat_input[0].set_value("E com atropelar?").run()
+    assert json.loads(saved.read_text(encoding="utf-8"))["title"] == "Muralha"
+
+    act("Apagar")
+    assert saved.exists()
+    press("Apagar")
+    assert not saved.exists() and not app.session_state["judge_messages"]
     assert "Qual é a dúvida?" in page(app)

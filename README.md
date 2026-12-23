@@ -59,7 +59,8 @@ Escreva a dúvida citando as cartas pelo nome, naturalmente:
 > Se eu controlo Doubling Season e uso a habilidade -2 da Vraska, Golgari Queen, quantas lealdades ela perde?
 
 - **Cartas:** ele aceita apelidos e nomes em português. Para forçar um nome exato em inglês, use `[[colchetes duplos]]`.
-- **Resposta:** as cartas citadas aparecem em cima e o veredito logo abaixo. A explicação começa fechada e cita as regras usadas.
+- **Resposta:** pergunta e resposta em balões. As cartas da pergunta aparecem em cima e o veredito logo abaixo. A explicação começa fechada e cita as regras usadas.
+- **Cartas consultadas:** as cartas de toda a conversa ficam em uma coluna à esquerda; no celular, no botão Cartas. Vale também na Mesa e nos Decks.
 - **Conferir:** toque no nome de uma carta para ver a arte e no número de uma regra para ler o texto oficial, em inglês.
 - **Coleções, lançamentos e metagame:** perguntas como "qual a melhor carta do Secret Lair de Duna?" usam a lista de cartas do Scryfall e até 3 buscas na web, com as fontes no fim da explicação. Com o Gemini não há busca na web, só a lista.
 - **Dúvidas de regra** são respondidas sem a web.
@@ -119,7 +120,8 @@ Em **Ajustes** há três visuais, com os nomes das colunas do Senado Azorius: **
 às do aparelho e lembra a própria escolha. A sala do juiz de mesa e a tela de entrada seguem o visual escolhido.
 
 As conversas do Juiz e dos Decks ficam salvas no seu computador, em `data/conversations/`, e reabrem pelo
-botão **Conversas**.
+menu ☰ no canto. A lista vai por data, com a atual em destaque; o botão ⋯ renomeia ou apaga, e a busca aparece
+quando há mais de 8 conversas.
 
 ## Voz
 

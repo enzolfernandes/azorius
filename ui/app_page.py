@@ -12,6 +12,7 @@ import json
 import re
 from collections.abc import Iterable
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 import streamlit as st
@@ -31,8 +32,6 @@ from services.config import (
 from services.conversations import (
     MODE_DECKBUILDER as CONV_DECK,
     MODE_JUDGE as CONV_JUDGE,
-    delete_conversation,
-    list_conversations,
     load_conversation,
     new_conversation,
     save_conversation,
@@ -76,7 +75,7 @@ from services.vector_db import (
     initialize_db,
     query_rules,
 )
-from ui import access_panel, blocks, skins, speech, table_panel, table_room, visitors, voice
+from ui import access_panel, blocks, conversation_list, skins, speech, table_panel, table_room, visitors, voice
 from ui.rules import official_rules
 
 # Convenção da comunidade MTG: cartas citadas entre [[colchetes duplos]].
@@ -338,6 +337,9 @@ def run_settings() -> None:
         st.caption(f"Regras oficiais em vigor desde {_rules_date_label(date)}.")
 
 
+_WITH_HISTORY = (MODE_JUDGE, MODE_DECKBUILDER)
+
+
 def render_topbar() -> str:
     """Menu sempre visível. Devolve a tela escolhida."""
     with st.container(
@@ -346,7 +348,9 @@ def render_topbar() -> str:
         vertical_alignment="center",
         horizontal_alignment="distribute",
     ):
-        st.html('<div class="az-brand">Azorius</div>')
+        has_history = st.session_state.app_ready and st.session_state.app_mode in _WITH_HISTORY
+        menu = conversation_list.MENU_BUTTON if has_history else ""
+        st.html(f'<div class="az-left">{menu}<div class="az-brand">Azorius</div></div>')
         return st.segmented_control(
             "Ir para",
             options=list(NAV_LABELS),
@@ -357,9 +361,11 @@ def render_topbar() -> str:
         )
 
 
+_MESSAGES = {"judge": "judge_messages", "deck": "deckbuilder_messages"}
+
+
 def _reset_conversation(prefix: str) -> None:
     state = st.session_state
-    state.pop("_confirm_delete", None)
     if prefix == "deck":
         _bootstrap_deckbuilder_chat()
         state._next_deck_pane = PANE_CHAT
@@ -389,42 +395,23 @@ def _open_conversation(prefix: str, conversation_id: str) -> None:
     _scroll_to_last_question(prefix, loaded.messages)
 
 
-def render_conversations(conv_mode: str, prefix: str) -> None:
-    """Conversas salvas: abrir, começar outra e apagar."""
+def render_conversations(conv_mode: str, prefix: str):
+    """Gaveta de conversas e botões do topo. Devolve o lugar das cartas consultadas."""
     state = st.session_state
-    current = state.get(f"{prefix}_conversation_id")
-    with st.container(horizontal=True, key="az-conversas"):
-        with st.popover("Conversas"):
-            items = list_conversations(conv_mode)[:30]
-            if not items:
-                st.caption("Nenhuma conversa salva ainda.")
-            for conv in items:
-                confirming = state.get("_confirm_delete") == conv.id
-                with st.container(horizontal=True, vertical_alignment="center"):
-                    if st.button(
-                        ("● " if conv.id == current else "") + (conv.title or "Conversa"),
-                        key=f"{prefix}_open_{conv.id}",
-                        width="stretch",
-                    ):
-                        _open_conversation(prefix, conv.id)
-                        st.rerun()
-                    # Dois toques, porque apagar não tem volta e o dedo erra.
-                    if st.button(
-                        "Apagar?" if confirming else "✕",
-                        key=f"{prefix}_del_{conv.id}",
-                        help="Apagar conversa",
-                    ):
-                        if confirming:
-                            delete_conversation(conv.id)
-                            state.pop("_confirm_delete")
-                            if conv.id == current:
-                                _reset_conversation(prefix)
-                        else:
-                            state._confirm_delete = conv.id
-                        st.rerun()
-        if st.button("Nova conversa", key=f"{prefix}_new_conv"):
+    conversation_list.render(
+        conv_mode,
+        state.get(f"{prefix}_conversation_id"),
+        partial(_open_conversation, prefix),
+        partial(_reset_conversation, prefix),
+    )
+    with st.container(horizontal=True, key="az-acoes"):
+        # Conversa sem pergunta já é nova.
+        if _last_user_message(state[_MESSAGES[prefix]]) and st.button(
+            "Nova conversa", icon=":material/edit_square:", key=f"{prefix}_new_conv"
+        ):
             _reset_conversation(prefix)
             st.rerun()
+        return st.empty()
 
 
 def _persist_messages(prefix: str, conv_mode: str, messages: list[dict]) -> None:
@@ -438,8 +425,10 @@ def _persist_messages(prefix: str, conv_mode: str, messages: list[dict]) -> None
     else:
         conv = new_conversation(conv_mode)
         st.session_state[id_key] = conv.id
+    if not conv.messages:
+        # Só no começo: depois a pessoa pode ter dado outro nome.
+        conv.title = title_from_messages(messages, fallback=conv.title)
     conv.messages = list(messages)
-    conv.title = title_from_messages(messages, fallback=conv.title)
     conv.mode = conv_mode
     if conv_mode == CONV_JUDGE:
         conv.card_history = list(st.session_state.get("card_history") or [])
@@ -614,11 +603,11 @@ def resolve_provider():
         st.stop()
 
 
-def _known_cards(text: str) -> list[dict]:
-    """Cartas da conversa e as citadas entre [[colchetes]], com imagem."""
+def _known_cards(text: str, names: list[str] | None = None) -> list[dict]:
+    """Cartas da conversa, as de `names` e as citadas entre [[colchetes]], com imagem."""
     cards = [dict(c) for c in st.session_state.card_history if (c.get("name") or "").strip()]
     known = {c["name"].lower() for c in cards}
-    cards += [{"name": n} for n in extract_card_names(text) if n.lower() not in known]
+    cards += [{"name": n} for n in [*(names or []), *extract_card_names(text)] if n.lower() not in known]
     prefetch_cards([c["name"] for c in cards if not c.get("image_url")])
     for card in cards:
         if not card.get("image_url"):
@@ -715,8 +704,8 @@ def _run_pending_scroll() -> None:
 
 
 def _render_question(prefix: str, index: int, text: str) -> None:
-    body = blocks.question(text) if prefix == "judge" else blocks.message(text, mine=True)
-    st.html(f'<div class="az-anchor" id="{_anchor(prefix, index)}">{body}</div>')
+    bubble = blocks.message(text, mine=True)
+    st.html(f'<div class="az-anchor" id="{_anchor(prefix, index)}">{bubble}</div>')
 
 
 def _last_user_message(messages: list[dict]) -> str | None:
@@ -762,10 +751,17 @@ def _drop_unanswered(messages: list[dict]) -> None:
         messages.pop()
 
 
-def _render_judge_history() -> None:
+def _show_consulted(spot, groups: list[list[dict]], *, beside: bool = True) -> None:
+    cards = blocks.consulted_cards(groups)
+    if cards:
+        spot.html(blocks.card_history(cards, popover_ids("consultadas"), beside=beside))
+
+
+def _render_judge_history(history_spot) -> None:
     messages = st.session_state.judge_messages
     rules, _ = official_rules()
     asked = ""
+    consulted: list[list[dict]] = []
     for i, message in enumerate(messages):
         content = message["content"]
         if message["role"] == "user":
@@ -773,12 +769,14 @@ def _render_judge_history() -> None:
             _render_question("judge", i, content)
             continue
         cards = _known_cards(content)
-        cited = blocks.cards_in_text(f"{asked}\n{content}", cards)
+        shown = blocks.cards_of_answer(asked, content, cards, message.get("cards"))
+        consulted.append(shown)
         st.html(
             blocks.judge_answer(
-                _without_brackets(content), cited, rules, popover_ids(f"juiz{i}")
+                _without_brackets(content), shown, rules, popover_ids(f"juiz{i}")
             )
         )
+    _show_consulted(history_spot, consulted)
     for note in st.session_state.judge_notes:
         st.warning(note)
 
@@ -797,7 +795,7 @@ def _show_while_written(chunks: Iterable[str]) -> str:
 
 
 def run_judge_mode(provider, settings) -> None:
-    render_conversations(CONV_JUDGE, "judge")
+    history_spot = render_conversations(CONV_JUDGE, "judge")
     messages = st.session_state.judge_messages
 
     try:
@@ -819,7 +817,7 @@ def run_judge_mode(provider, settings) -> None:
 
     intro = st.empty()
     if messages:
-        _render_judge_history()
+        _render_judge_history(history_spot)
     question = _chat_controls("judge", messages)
     if not question:
         if not messages:
@@ -880,7 +878,9 @@ def run_judge_mode(provider, settings) -> None:
         st.error(str(exc))
         return
 
-    messages.append({"role": "assistant", "content": answer})
+    messages.append(
+        {"role": "assistant", "content": answer, "cards": [card["name"] for card in cards]}
+    )
     # Salva já: a busca de cartas abaixo pode demorar ou falhar.
     update_card_history(cards)
     _persist_messages("judge", CONV_JUDGE, messages)
@@ -1162,7 +1162,19 @@ def _render_bracket_panel() -> None:
     st.rerun()
 
 
-def _render_deck_chat(provider, deck_rows: list[dict]) -> None:
+def _cards_of_deck_reply(message: dict, known: list[dict]) -> list[dict]:
+    """Cartas de uma resposta dos Decks: as listadas, as trocadas e as citadas no texto."""
+    content = message["content"]
+    listed = [name for b in parse_decklist_text(content).blocks for _qty, name in b.cards]
+    swaps = [m.groupdict("") for m in map(SWAP_LINE.match, content.split("\n")) if m]
+    names = listed + [swap[side] for swap in swaps for side in ("out", "into")]
+    prefetch_cards(names)
+    cards = [{"name": name, "image_url": cached_card_image_url(name)} for name in names]
+    # Sem imagem, o nome não é de uma carta que o Scryfall conheça.
+    return [c for c in cards + blocks.cards_in_text(content, known) if c.get("image_url")]
+
+
+def _render_deck_chat(provider, deck_rows: list[dict], history_spot) -> None:
     """Coluna da conversa: fluxo escolhido, mensagens e campo de texto."""
     messages = st.session_state.deckbuilder_messages
     submode = st.segmented_control(
@@ -1181,12 +1193,19 @@ def _render_deck_chat(provider, deck_rows: list[dict]) -> None:
             else:
                 _render_upgrade_panel(provider)
 
+    in_deck = {row["name"].lower() for row in deck_rows}
+    consulted: list[list[dict]] = []
     for i, message in enumerate(messages):
         if message["role"] == "user":
             _render_question("deck", i, message["content"])
         else:
-            cards = _known_cards(message["content"]) + deck_rows
+            cards = _known_cards(message["content"], message.get("cards")) + deck_rows
             st.html(blocks.reply(_deck_reply_html(message["content"], cards, f"msg{i}")))
+            consulted.append(
+                # As do deck já estão na lista ao lado.
+                [c for c in _cards_of_deck_reply(message, cards) if c["name"].lower() not in in_deck]
+            )
+    _show_consulted(history_spot, consulted, beside=not deck_rows)
 
     # Na geração rápida não há conversa: o formulário faz tudo.
     if submode == FLOW_QUICK:
@@ -1220,6 +1239,10 @@ def _render_deck_chat(provider, deck_rows: list[dict]) -> None:
     messages.append({"role": "assistant", "content": answer})
     _ingest_assistant_deck_text(answer)
     _persist_messages("deck", CONV_DECK, messages)
+    if not parse_decklist_text(answer).has_structured_list:
+        with st.spinner("Preparando as cartas citadas..."):
+            messages[-1]["cards"] = extract_card_names_from_answer(provider, answer)
+        _persist_messages("deck", CONV_DECK, messages)
     _scroll_to_last_question("deck", messages)
     st.rerun()
 
@@ -1232,10 +1255,10 @@ def run_deckbuilder_mode(provider) -> None:
     if not state.assembled_deck:
         state.assembled_deck = rebuild_from_messages(state.deckbuilder_messages) or []
 
-    render_conversations(CONV_DECK, "deck")
+    history_spot = render_conversations(CONV_DECK, "deck")
     assembled = state.assembled_deck
     if not assembled:
-        _render_deck_chat(provider, [])
+        _render_deck_chat(provider, [], history_spot)
         return
 
     count = total_cards(assembled)
@@ -1257,7 +1280,7 @@ def run_deckbuilder_mode(provider) -> None:
     with deck_column, st.container(key="az-deck"):
         render_deck(sections, assembled)
     with chat_column, st.container(key="az-conversa"):
-        _render_deck_chat(provider, [r for _, rows in sections for r in rows])
+        _render_deck_chat(provider, [r for _, rows in sections for r in rows], history_spot)
 
 
 def _render_missing_key() -> None:

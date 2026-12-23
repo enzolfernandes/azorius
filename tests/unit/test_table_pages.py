@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 
@@ -75,8 +76,12 @@ def test_two_guests_share_one_chat(room, be):
         assert time.time() < deadline
         time.sleep(0.01)
     be("Beto")
-    seen = content(page())
+    app = page()
+    seen = content(app)
     assert "Ana" in seen and "&lt;b&gt;bloquear" in seen
+    scroll = next(v for e in app.html if "scrollIntoView" in (v := str(e.value)))
+    # O Streamlit descarta, sem aviso, script com algo parecido com outra tag dentro.
+    assert not re.search(r"<[\w/!]", scroll.removeprefix("<script>").removesuffix("</script>"))
     assert "&lt;img" in seen and 'src="https://mau' not in seen and "<img src=x" not in seen
 
 
@@ -86,6 +91,7 @@ def test_guest_sees_nothing_but_the_room(be, owner_key):
     be("Ana")
     app = page()
     assert skins.css("fundo", "claro") in content(app)
+    assert 'class="az-menu"' not in content(app)  # o histórico é só do dono
     assert "az-speak" in content(app) and app.chat_input[0].proto.accept_audio
     # Forjar o estado da tela não leva o convidado a outra parte do app.
     app.session_state["app_mode"] = "Configurações"
