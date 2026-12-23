@@ -324,17 +324,20 @@ def _rules_date_label(date: str) -> str:
 def run_settings() -> None:
     if not st.session_state.app_ready:
         st.info("Para começar, escolha quem responde e informe a chave de API.")
-    st.header("Inteligência artificial")
-    _render_ai_form()
-    st.header("Ditado")
-    st.caption(voice.engine_label())
-    st.header("Aparência")
-    _render_skin_picker()
-    access_panel.render()
-    _, date = official_rules()
-    if date:
-        st.header("Regras")
-        st.caption(f"Regras oficiais em vigor desde {_rules_date_label(date)}.")
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.header("Inteligência artificial")
+        _render_ai_form()
+        st.header("Ditado")
+        st.caption(voice.engine_label())
+        st.header("Aparência")
+        _render_skin_picker()
+    with right:
+        access_panel.render()
+        _, date = official_rules()
+        if date:
+            st.header("Regras")
+            st.caption(f"Regras oficiais em vigor desde {_rules_date_label(date)}.")
 
 
 _WITH_HISTORY = (MODE_JUDGE, MODE_DECKBUILDER)
@@ -663,7 +666,7 @@ def _deck_reply_html(content: str, cards: list[dict], key: str) -> str:
         for line in f"{parsed.prose_before or ''}\n{parsed.prose_after or ''}".split("\n")
         if not SWAP_LINE.match(line)
     )
-    listed = blocks.deck_list(sections, ids, columns=1)
+    listed = blocks.deck_list(sections, ids)
     if swapped:
         listed = blocks.folded_list(listed)
     elif len(entering) <= MAX_PICTURED_CARDS:

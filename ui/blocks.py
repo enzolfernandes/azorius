@@ -260,7 +260,7 @@ def _section_title(title: str, rows: list[dict]) -> str:
     return f"<h4>{html.escape(title)} <span>{count} · {format_brl_label(total)}</span></h4>"
 
 
-def deck_list(sections: list[tuple[str, list[dict]]], ids: Iterator[str], *, columns: int = 2) -> str:
+def deck_list(sections: list[tuple[str, list[dict]]], ids: Iterator[str]) -> str:
     """Deck em texto: quantidade, nome (abre a carta) e preço."""
     parts = []
     for title, rows in sections:
@@ -271,10 +271,10 @@ def deck_list(sections: list[tuple[str, list[dict]]], ids: Iterator[str], *, col
         )
         long = ' class="long"' if len(rows) > 14 else ""
         parts.append(f"<section{long}>{_section_title(title, rows)}{lines}</section>")
-    return f'<div class="az-list" style="--wide-cols:{columns}">{"".join(parts)}</div>'
+    return f'<div class="az-list">{"".join(parts)}</div>'
 
 
-def deck_piles(sections: list[tuple[str, list[dict]]], ids: Iterator[str], *, columns: int = 4) -> str:
+def deck_piles(sections: list[tuple[str, list[dict]]], ids: Iterator[str]) -> str:
     """Deck em pilhas de imagens; o preço aparece na carta ampliada."""
     parts = []
     for title, rows in sections:
@@ -293,7 +293,7 @@ def deck_piles(sections: list[tuple[str, list[dict]]], ids: Iterator[str], *, co
                 card = card.removesuffix("</span>") + badge + "</span>"
             cards.append(card)
         parts.append(f"<section>{_section_title(title, rows)}{''.join(cards)}</section>")
-    return f'<div class="az-piles" style="--wide-cols:{columns}">{"".join(parts)}</div>'
+    return f'<div class="az-piles">{"".join(parts)}</div>'
 
 
 def deck_header(commander: dict | None, *, cards: int, total: float, missing: int, ids: Iterator[str]) -> str:
