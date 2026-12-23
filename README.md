@@ -25,6 +25,9 @@ senha, e o convidado só no juiz de mesa.
   - `deck_selection.py` — nota das cartas, curva do bracket e troca para caber no orçamento.
   - `deck_themes.py` / `card_roles.py` / `deck_brackets.py` — temas do comandante, função da carta e limites de bracket.
   - `decklist_parse.py` / `deck_upgrade.py` — parse de listas e auditoria de upgrade.
+  - `bracket_change.py` / `bracket_swaps.py` — sobem ou baixam o bracket de um deck pronto, com o motivo de cada troca.
+  - `deck_speed.py` — turno estimado em que a lista ameaça vencer.
+  - `spellbook.py` — combos de duas cartas e cartas restritas, pela API do Commander Spellbook.
   - `archidekt.py` — importa deck público pelo link e exporta no formato do Archidekt.
   - `ligamagic_prices.py` — preços BRL (cache em disco) com degradação elegante.
   - `prices.py` — escolhe entre preço real e estimativa; dólar do dia com cache e reserva.
@@ -113,16 +116,26 @@ O navegador só libera o microfone em endereço seguro: o link do Tailscale ou o
 
 ## Modo Deckbuilder
 
-1. Abra **Decks** e escolha o fluxo: **Criar do zero**, **Melhorar lista** ou **Geração rápida**.
+1. Abra **Decks** e escolha o fluxo: **Criar do zero**, **Melhorar lista**, **Mudar Bracket** ou **Geração rápida**.
 2. **Criar do zero**: briefing → pacotes pelo template (sinergia → ramp → draw → remoções → wipes → lands).
 3. **Melhorar lista**: importe um deck público pelo link do Archidekt ou cole a lista (Archidekt, Moxfield, Arena ou `Nx Nome`), audite gaps e peça upgrades. O que vier em `# Cortes` sai do deck.
    Para levar o deck ao Archidekt, abra **Levar ao Archidekt** e cole em *Import cards*.
-4. **Geração rápida**: comandante, bracket e orçamento → lista escolhida em Python.
+4. **Mudar Bracket**: parte do deck da conversa, de uma lista colada ou do Archidekt e mostra as trocas para chegar ao bracket pedido. Não usa a IA.
+5. **Geração rápida**: comandante, bracket e orçamento → lista escolhida em Python.
+
+### Como o Mudar Bracket decide
+
+- **Bracket de hoje:** o maior entre dois pisos, o das cartas e o do ritmo. O das cartas segue o anúncio da Wizards de 14/12/2026 (Game Changers, mana rápida, turnos extras, trava de terrenos e combos de duas cartas). O do ritmo é o que separa o 1 do 2, que têm os mesmos limites de cartas.
+- **Ritmo:** 300 partidas simuladas sem adversário estimam em que turno o deck ameaça vencer. Do turno 10 em diante é Bracket 1; de 7,5 a 10, 2; de 6 a 7,5, 3; de 4,5 a 6, 4; antes disso, 5. O método e as faixas são os que o [CommanderBracket](https://commanderbracket.app) descreve publicamente; a simulação é nossa, calibrada com 60 decks prontos oficiais, e não consulta o site deles.
+- **Descer:** sai o que o bracket não aceita, e entra uma carta da mesma função. Se o deck ainda for rápido demais, as cartas que mais aceleram dão lugar a cartas mais lentas do tema, só até chegar ao bracket. No combo, sai a peça que desmonta mais combos; o comandante nunca sai.
+- **Subir:** primeiro entra o que faz a lista ser do bracket pedido (por exemplo, quatro Game Changers para o 4), pelo caminho que couber no limite de preço; o resto do dinheiro vai para cartas mais fortes. Se não couber, o app não troca nada e diz quanto custaria. Peças de combo do deck ficam. Cartas que travam terrenos ou pedem um deck em volta (Thassa's Oracle, Underworld Breach) não são sugeridas.
+- **Combos:** a lista vai ao [Commander Spellbook](https://commanderspellbook.com) antes e depois das trocas. Sem resposta dele, o app avisa que não conferiu.
+- **Limites da estimativa:** ela ignora cor de mana e adversários, e a intenção do deck só a mesa conhece. A resposta avisa quando o ritmo fica perto da divisa.
 
 ### Como a geração rápida escolhe
 
 - **Nota da carta:** popularidade em Commander (Scryfall/EDHREC) mais sinergia com os temas e tribos lidos do texto do comandante.
-- **Bracket:** limita Game Changers, mana rápida, turnos extras e destruição de terrenos, e define a curva de mana. Combos de duas cartas não são detectados.
+- **Bracket:** limita Game Changers, mana rápida, turnos extras e destruição de terrenos, e define a curva de mana. A geração rápida não detecta combos de duas cartas; o **Mudar Bracket** detecta.
 - **Orçamento:** é só um limite. Se a soma passar, sai a carta que mais economiza por ponto perdido. Sem limite, não interfere.
 
 Template de composição (~99 cartas): terrenos 35–38, ramp 10–12, draw 10, remoções 10–12, board wipes 3–4, sinergia/tema 25–30.

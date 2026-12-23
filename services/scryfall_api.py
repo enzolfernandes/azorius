@@ -547,6 +547,12 @@ def _extract_mana_cost(card: dict) -> str:
     return (faces[0].get("mana_cost") or "") if faces else ""
 
 
+def _extract_power(card: dict) -> str | None:
+    """Poder impresso; nas cartas de duas faces, o da frente."""
+    faces = card.get("card_faces") or [{}]
+    return card.get("power") or faces[0].get("power")
+
+
 def _normalize_pool_card(card: dict) -> dict:
     """Normaliza uma carta Scryfall para o pipeline do Deckbuilder."""
     return {
@@ -560,9 +566,16 @@ def _normalize_pool_card(card: dict) -> dict:
         "image_url": _extract_image_url(card),
         "edhrec_rank": card.get("edhrec_rank"),
         "produced_mana": list(card.get("produced_mana") or []),
+        "power": _extract_power(card),
         # Campo fora da documentação; a busca is:gamechanger é a fonte principal.
         "game_changer": bool(card.get("game_changer")),
     }
+
+
+def fetch_pool_card(card_name: str) -> dict | None:
+    """Uma carta nos mesmos campos das buscas, para dar nota a listas prontas."""
+    card = _lookup_card_raw(card_name)
+    return None if card is None else _normalize_pool_card(card)
 
 
 def fetch_card_details(card_name: str) -> dict | None:
