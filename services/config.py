@@ -91,6 +91,11 @@ def api_key_from_env(provider: str) -> str:
     return os.getenv(_key_var_for(normalized), "").strip()
 
 
+def groq_key() -> str:
+    """Chave do Groq, só para o ditado. Vazia: o ditado roda neste PC."""
+    return os.getenv("GROQ_API_KEY", "").strip()
+
+
 def env_defaults() -> tuple[str, str]:
     """Retorna (provedor, chave) sugeridos pelo .env para pré-preencher a UI."""
     provider = os.getenv("LLM_PROVIDER", "gemini").strip().lower()

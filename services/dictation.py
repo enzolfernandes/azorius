@@ -1,7 +1,8 @@
-"""Ditado: transforma a gravação do microfone em texto, sem sair deste PC.
+"""Ditado: transforma a gravação do microfone em texto.
 
-Usa o Whisper local: não gasta créditos, não manda áudio a terceiros e funciona em
-qualquer navegador. O modelo é baixado uma vez, no primeiro ditado.
+Com chave do Groq no .env, a transcrição é feita lá, por um modelo que acerta mais.
+Sem chave, sem internet ou no limite gratuito, usa o Whisper deste PC, que não manda
+áudio a terceiros. O modelo local é baixado uma vez, quando for preciso.
 """
 
 from __future__ import annotations
@@ -14,19 +15,22 @@ from collections.abc import Iterable
 
 import numpy as np
 
+from services import groq_speech
 from services.config import DICTATION_DIR
 
 SAMPLE_RATE = 16_000
 # Cabe no server.maxUploadSize de .streamlit/config.toml (32 KB por segundo).
 MAX_SECONDS = 90
 MAX_CONTEXT_CARDS = 12
+# O Groq aceita 224 tokens de contexto, e nomes de cartas rendem uns 3 caracteres cada.
+MAX_CONTEXT_CHARS = 600
 
 _MODEL = "small"
 _MODEL_REVISION = "536b0662742c02347bc0e980a01041f333bce120"
 _MODEL_FILES = ("config.json", "tokenizer.json", "vocabulary.txt", "model.bin")
 # O Whisper escreve certo o que já viu no contexto; sem ele, "Smothering Tithe" vira
-# "motorinhos" e "tomo dano" vira "tô mudando". Se o texto passar do limite, ele corta
-# o começo: por isso as cartas mais jogadas ficam no fim da lista.
+# "motorinhos" e "tomo dano" vira "tô mudando". O que passa do limite
+# sai pelo começo: por isso as cartas mais jogadas ficam no fim da lista.
 _COMMON_CARDS = (
     "Wrath of God", "Farewell", "Blasphemous Act", "Dockside Extortionist", "Beast Within",
     "Heroic Intervention", "Vampiric Tutor", "Fierce Guardianship", "Teferi's Protection",
@@ -83,29 +87,68 @@ def _samples(recording: bytes) -> np.ndarray:
 
 def _context(card_names: Iterable[str]) -> str:
     recent = list(dict.fromkeys(card_names))[:MAX_CONTEXT_CARDS]
-    parts = [f"Magic: The Gathering, com cartas como {', '.join(_COMMON_CARDS)}.", _GAME_TERMS]
-    if recent:
-        parts.append(f"Cartas em jogo: {', '.join(recent)}.")
-    return " ".join(parts)
+    ending = f"{_GAME_TERMS} Cartas em jogo: {', '.join(recent)}." if recent else _GAME_TERMS
+    for first in range(len(_COMMON_CARDS)):
+        common = ", ".join(_COMMON_CARDS[first:])
+        text = f"Magic: The Gathering, com cartas como {common}. {ending}"
+        if len(text) <= MAX_CONTEXT_CHARS:
+            return text
+    return ending[-MAX_CONTEXT_CHARS:]
+
+
+def _has_speech(samples: np.ndarray) -> bool:
+    # Em silêncio o Whisper inventa frases, e o envio gastaria o limite gratuito.
+    from faster_whisper.vad import get_speech_timestamps
+
+    return bool(get_speech_timestamps(samples))
+
+
+def _as_wav(samples: np.ndarray) -> bytes:
+    """Só o áudio já conferido sai deste PC, nunca o arquivo como chegou."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(SAMPLE_RATE)
+        wav.writeframes((samples * 32767).astype("<i2").tobytes())
+    return out.getvalue()
+
+
+def needs_download() -> bool:
+    return not groq_speech.is_available() and not is_installed()
 
 
 def warm_up() -> None:
-    """Carrega o modelo antes do primeiro ditado, se ele já foi baixado."""
-    if is_installed():
-        # Uma falha aqui aparece para a pessoa quando ela ditar.
-        with contextlib.suppress(Exception), _lock:
-            _load_model()
+    """Prepara o primeiro ditado. Com o Groq, poupa a memória do modelo local."""
+    # Uma falha aqui aparece para a pessoa quando ela ditar.
+    with contextlib.suppress(Exception):
+        if groq_speech.is_configured():
+            _has_speech(np.zeros(SAMPLE_RATE, np.float32))
+        elif is_installed():
+            with _lock:
+                _load_model()
+
+
+def _transcribe_here(samples: np.ndarray, context: str) -> str:
+    with _lock:
+        segments, _ = _load_model().transcribe(
+            samples, language="pt", vad_filter=True, initial_prompt=context
+        )
+        return "".join(segment.text for segment in segments).strip()
 
 
 def transcribe(recording: bytes, card_names: Iterable[str] = ()) -> str:
     """Texto falado em português. `card_names`: cartas já citadas na conversa."""
     samples = _samples(recording)
+    context = _context(card_names)
     try:
-        with _lock:
-            segments, _ = _load_model().transcribe(
-                samples, language="pt", vad_filter=True, initial_prompt=_context(card_names)
+        text = None
+        if groq_speech.is_available():
+            text = (
+                groq_speech.transcribe(_as_wav(samples), context) if _has_speech(samples) else ""
             )
-            text = "".join(segment.text for segment in segments).strip()
+        if text is None:
+            text = _transcribe_here(samples, context)
     except Exception as exc:  # download, memória ou biblioteca nativa
         raise DictationError(
             "O ditado não funcionou no computador do Azorius. Digite a mensagem."

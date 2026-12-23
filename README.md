@@ -36,6 +36,7 @@ Você precisa do Python 3.11 ou mais novo (testado no 3.11 e no 3.13) e de uma c
    GOOGLE_API_KEY=...         # se gemini
    OPENAI_API_KEY=...         # se openai
    ANTHROPIC_API_KEY=...      # se claude
+   GROQ_API_KEY=...           # opcional: ditado mais preciso (ver Voz)
    ```
 
 3. Abra o app:
@@ -125,9 +126,13 @@ botão **Conversas**.
 Vale no Juiz, nos Decks e na sala do juiz de mesa, também para convidados.
 
 - **Ditar:** toque no microfone do campo de mensagem, fale (até 90 segundos) e confirme. O texto aparece
-  no campo para você conferir antes de enviar. A transcrição roda no computador do Azorius: não gasta
-  créditos nem manda áudio a terceiros. O primeiro ditado baixa o modelo (460 MB); depois
-  disso ele é carregado em segundo plano quando o app abre e ocupa cerca de 400 MB de memória. Nomes de cartas em inglês podem sair errados, menos os muito comuns e os já citados na conversa.
+  no campo para você conferir antes de enviar. Nomes de cartas em inglês
+  podem sair errados, menos os muito comuns e os já citados na conversa. A transcrição tem dois caminhos:
+  - **No computador do Azorius (padrão):** sem chave, e o áudio não sai dele. O primeiro ditado baixa o
+    modelo (460 MB); depois ele é carregado quando o app abre e ocupa cerca de 400 MB de memória.
+  - **No [Groq](https://console.groq.com/keys):** com `GROQ_API_KEY` no `.env`. Usa um modelo maior
+    (Whisper large-v3), que fez metade dos erros nos nossos testes com voz sintética. O áudio, inclusive o
+    dos convidados, vai para o Groq. Sem internet ou no limite gratuito, o ditado volta para o computador.
 - **Ouvir:** lê a resposta com a voz do aparelho. No Juiz lê o veredito e, se a explicação estiver
   aberta, ela também. Nos Decks pula as listas de cartas.
 
@@ -234,7 +239,8 @@ respostas está em `RESPONSE_STYLE`, no `services/llm_engine.py`. O que falta fa
   - `research.py` — perguntas fora das regras: lista de cartas da coleção e pesquisa na web, com fontes.
   - `table_room.py` — sala do juiz de mesa: código, nomes, fila de perguntas e limites.
   - `table_judge.py` — resposta do juiz para a sala, com as mesmas etapas do Modo Juiz.
-  - `dictation.py` — ditado: gravação do microfone em texto, com o Whisper rodando no próprio PC.
+  - `dictation.py` — ditado: gravação do microfone em texto, no Groq ou no próprio PC;
+    `groq_speech.py` — chamada ao Groq.
   - `owner_login.py` — login e senha do dono, aparelhos conectados e limite de tentativas.
   - `public_link.py` / `funnel.py` — abrem e fecham o link do Tailscale junto com o app.
   - `access.py` — separa quem está no próprio PC de quem chega pelo link.
