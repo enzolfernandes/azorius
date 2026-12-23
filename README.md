@@ -36,6 +36,7 @@ senha, e o convidado só no juiz de mesa.
   - `vector_db.py` — índice das regras no ChromaDB: busca por sub-regra e devolve a regra inteira.
   - `judge_eval.py` — medição do juiz com perguntas de resposta conhecida.
   - `llm_engine.py` — prompt do juiz, chat agentic do Deckbuilder e streaming.
+  - `research.py` — perguntas fora das regras: lista de cartas da coleção e pesquisa na web, com fontes.
   - `table_room.py` — sala do juiz de mesa: código, nomes, fila de perguntas e limites.
   - `table_judge.py` — resposta do juiz para a sala, com as mesmas etapas do Modo Juiz.
   - `dictation.py` — ditado: gravação do microfone em texto, com o Whisper rodando no próprio PC.
@@ -204,6 +205,11 @@ dos Decks. A **Geração rápida** escolhe por sinergia e popularidade, sem IA, 
 
 O tom das respostas, igual no Juiz, na sala e nos Decks, está em `RESPONSE_STYLE`, no
 `services/llm_engine.py`.
+
+Perguntas sobre coleções, lançamentos e metagame ("qual a melhor carta do Secret Lair de Duna?") usam a
+lista de cartas do Scryfall e pesquisa na web, com as fontes no fim da explicação. São até 3 buscas por
+resposta, cobradas à parte pelo provedor, também nas perguntas da mesa. Dúvidas de regra nunca passam
+pela web. Com o Gemini não há pesquisa na web, só a lista de cartas.
 
 ## Medir o juiz
 
