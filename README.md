@@ -168,8 +168,9 @@ O sistema identifica as cartas via LLM (aceita apelidos e nomes em português, t
 nome oficial em inglês). Se quiser forçar um nome exato, use [[colchetes duplos]] — eles têm
 prioridade e pulam a etapa de identificação.
 
-As cartas citadas aparecem junto da resposta, que abre com o veredito, e a resposta do juiz cita os números
-das regras oficiais usadas.
+As cartas citadas aparecem junto da resposta, que abre com o veredito. A explicação é curta e termina com os
+números das regras usadas; peça "explica" para ter o detalhe. O tom das respostas, igual no Juiz, na sala e nos
+Decks, está em `RESPONSE_STYLE`, no `services/llm_engine.py`.
 
 ## Medir o juiz
 
