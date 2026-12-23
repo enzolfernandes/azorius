@@ -2,8 +2,12 @@
 
 A cotação é a PTAX de venda do Banco Central (série 1 do SGS), que muda uma vez
 por dia útil. Sem resposta do Banco Central vale a última cotação guardada e, na
-falta dela, a reserva fixa. A estimativa só converte o preço do Scryfall: não
-corrige a diferença entre o mercado brasileiro e o americano.
+falta dela, a reserva fixa.
+
+A estimativa não leva fator de mercado. Na amostra de 23/12/2026
+(evals/ligamagic_sample.csv, 20 cartas) a razão mediana entre o menor preço da
+edição mostrada pela LigaMagic e a estimativa foi 0,87, com intervalo de 95% de
+0,76 a 1,03: inclui 1, então um fator fixo não se sustenta. O erro mediano por carta foi de 21%.
 """
 
 from __future__ import annotations
@@ -105,12 +109,15 @@ def dollar_rate() -> DollarRate:
         return _current
 
 
-def describe_rate() -> str:
-    """Ex.: "dólar a R$ 5,66 (Banco Central, 22/12/2026)"."""
+def describe_estimate() -> str:
+    """Ex.: "dólar a R$ 5,66 (Banco Central, 22/12/2026), com erro típico de 20% por carta"."""
     rate = dollar_rate()
     value = f"{rate.value:.2f}".replace(".", ",")
     origin = "valor de reserva" if rate.fallback else "Banco Central"
-    return f"dólar a R$ {value} ({origin}, {rate.day:%d/%m/%Y})"
+    return (
+        f"dólar a R$ {value} ({origin}, {rate.day:%d/%m/%Y}), "
+        "com erro típico de 20% por carta"
+    )
 
 
 def estimate_brl_from_usd(usd: float | None) -> float | None:
