@@ -33,7 +33,9 @@ MIN_UPGRADE_GAIN = 0.15
 MAX_PACE_SWAPS = 45
 MIN_PACE_DROP = 0.05
 MAX_PACE_COST = 6
-MIN_RAMP = 6
+# Quanto preservar a cara do deck; só cede se com o peso maior não chegar lá.
+BOND_WEIGHTS = (0.6, 0.4, 0.2, 0.0)
+MIN_RAMP = 4
 # Subir tem de alcançar as Game Changers que o bracket permite, já a partir do 3.
 UPGRADE_GAME_CHANGER_BONUS = 0.4
 # Fortes só com o deck montado em volta; o app não as sugere sozinho.
@@ -242,8 +244,19 @@ def _builder(
     return builder
 
 
+def _identity_bond(card: Candidate, themes: list[Theme]) -> float:
+    """Quanto a carta é a cara do deck; com tribo, a tribo pesa mais que o resto."""
+    tribes = [t for t in themes if t.key.startswith("tribe:")]
+    if not tribes:
+        return synergy_score(card.card, themes)
+    return (synergy_score(card.card, tribes) > 0) + 0.2 * synergy_score(card.card, themes)
+
+
 def _slower_options(
-    builder: DeckBuilder, removable: Iterable[Candidate], themes: list[Theme]
+    builder: DeckBuilder,
+    removable: Iterable[Candidate],
+    themes: list[Theme],
+    bond_weight: float,
 ) -> list[tuple[Candidate, Candidate]]:
     """Pares (sai, entra), do que mais desacelera ao que menos.
 
@@ -256,8 +269,12 @@ def _slower_options(
         for c in builder.by_role.get(SYNERGY, [])
         if synergy_score(c.card, themes) > 0
     ]
-    read = {c.name: read_card(c.card, themes) for c in removable}
+    read = {c.name: read_card(c.card) for c in removable}
     drops = {name: pace(card) for name, card in read.items()}
+    bonds = {
+        c.name: _identity_bond(c, themes)
+        for c in (*removable, *(c for group in builder.by_role.values() for c in group))
+    }
     options = []
     for old in removable:
         if read[old.name].kind not in (THREAT, TUTOR, RAMP):
@@ -266,10 +283,10 @@ def _slower_options(
         for new in themed if themed and old.role in (SYNERGY, RAMP) else same:
             if new.card["cmc"] > MAX_PACE_COST:
                 continue
-            drop = drops[old.name] - pace(read_card(new.card, themes))
+            drop = drops[old.name] - pace(read_card(new.card))
             if drop > MIN_PACE_DROP:
-                # Entre cartas igualmente lentas, a mais temática e barata.
-                score = drop + 0.3 * min(1.0, synergy_score(new.card, themes))
+                # O que é a cara do deck sai por último e entra primeiro; depois, o preço.
+                score = drop + bond_weight * (bonds[new.name] - bonds[old.name])
                 score -= min(new.cost, 500.0) / 100
                 options.append((score, old.name, new.name, old, new))
     options.sort(key=lambda o: (-o[0], o[1], o[2]))
@@ -350,10 +367,14 @@ def plan_descent(
             builder.fill(SPELL_ROLE_FILL_ORDER, 1)
     if speed_bracket(turn_of(builder.chosen)) > bracket:
         removable = [c for c in builder.chosen if c.role != LAND and c.name not in locked]
-        pairs = _slower_options(builder, removable, themes)
-        if budget is not None:
-            pairs = [(old, new) for old, new in pairs if new.cost <= budget]
-        for old in _slow_down(builder, pairs, bracket, turn_of):
+        slowed: list[Candidate] = []
+        for weight in BOND_WEIGHTS:
+            pairs = _slower_options(builder, removable, themes, weight)
+            if budget is not None:
+                pairs = [(old, new) for old, new in pairs if new.cost <= budget]
+            if slowed := _slow_down(builder, pairs, bracket, turn_of):
+                break
+        for old in slowed:
             if old.name not in kept:
                 continue  # Tinha acabado de entrar; já deu a vez a outra.
             cuts[old.name] = PACE_REASON

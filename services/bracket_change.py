@@ -158,7 +158,7 @@ def _win_turn(deck: _Deck, cards: list[dict[str, Any]], report: DeckReport | Non
         for combo in (report.combos if report is not None else ())
         if combo.certain and all(front_name(name) in by_key for name in combo.cards)
     ]
-    return estimate_win_turn(entries, deck.commander_cards, deck.themes, combos)
+    return estimate_win_turn(entries, deck.commander_cards, combos)
 
 
 def _facts(

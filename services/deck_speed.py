@@ -4,7 +4,7 @@ A ideia de medir velocidade e juntar com os limites da lista é a que o
 CommanderBracket publica (https://commanderbracket.app/about), assim como as
 faixas de turno. A simulação e a calibração são próprias: a escala foi ajustada
 com 60 decks prontos oficiais de Commander (listas do MTGJSON, 23/12/2026), que
-ficam entre os turnos 8,3 e 9,6 em 80% dos casos, com mediana 8,9.
+ficam entre os turnos 8,5 e 9,5 em 80% dos casos, com mediana 9.
 
 Sem adversário nem cor de mana: serve para comparar listas, não para prever
 uma partida. A mesma lista dá sempre o mesmo turno.
@@ -20,7 +20,6 @@ from typing import Any
 
 from .card_roles import DRAW, LAND, RAMP, SYNERGY, classify_role
 from .deck_selection import popularity
-from .deck_themes import Theme, synergy_score
 
 GAMES = 300
 # Cartas a mais por turno que uma fonte repetida de compra rende.
@@ -74,7 +73,7 @@ def _power(card: dict[str, Any]) -> float:
         return 0.0
 
 
-def read_card(card: dict[str, Any], themes: Sequence[Theme]) -> SimCard:
+def read_card(card: dict[str, Any]) -> SimCard:
     """O que a carta faz numa partida solitária."""
     name, cost = card["name"], int(card.get("cmc") or 0)
     text = (card.get("oracle_text") or "").lower()
@@ -98,10 +97,10 @@ def read_card(card: dict[str, Any], themes: Sequence[Theme]) -> SimCard:
         return SimCard(name, cost, DRAW, float(max(counts, default=1)), bool(_REPEATS.search(text)))
     if role != SYNERGY:
         return SimCard(name, cost, OTHER, _power(card) * 0.7)
-    # Uma carta de efeito pressiona perto do que custa; a mais jogada e a que
-    # conversa com o comandante, mais do que isso.
+    # Uma carta de efeito pressiona perto do que custa; a mais jogada, mais do que
+    # isso.
     base = max(_power(card), 0.8 * min(cost, 8) + 0.4)
-    quality = 0.45 + 1.6 * popularity(card) + 0.15 * min(1.0, synergy_score(card, themes))
+    quality = 0.5 + 1.6 * popularity(card)
     return SimCard(name, cost, THREAT, base * quality)
 
 
@@ -212,14 +211,13 @@ def _search(library, wanted, played, hand, reach) -> SimCard | None:
 def estimate_win_turn(
     cards: Iterable[tuple[dict[str, Any], int]],
     commanders: Iterable[dict[str, Any]],
-    themes: Sequence[Theme] = (),
     combos: Iterable[Iterable[str]] = (),
     *,
     games: int = GAMES,
 ) -> float:
     """Turno médio em que a lista ameaça vencer. `combos` traz nomes de cartas."""
-    deck = [sim for card, qty in cards for sim in [read_card(card, themes)] * qty]
-    leaders = [read_card(card, themes) for card in commanders]
+    deck = [sim for card, qty in cards for sim in [read_card(card)] * qty]
+    leaders = [read_card(card) for card in commanders]
     present = {c.name for c in (*deck, *leaders)}
     lines = [line for line in map(frozenset, combos) if line <= present]
     if not deck:
