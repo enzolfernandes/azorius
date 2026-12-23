@@ -95,6 +95,28 @@ class TestParsePastedDecklist:
             ("Criaturas", 1, "Baral, Chief of Compliance"),
         ]
 
+    def test_archidekt_export_keeps_categories_and_drops_out_of_deck_cards(self):
+        text = (
+            "1x Abominable Treefolk (mh1) 194 [Creature,Tap Down,Interaction]\n"
+            "1x Arcum's Astrolabe (plst) MH1-220 [Maybeboard{noDeck}{noPrice}] ^Don't Have,#f47373^\n"
+            "1x Winter's Chill (ice) 107 [RLY DEBATING{noDeck}{noPrice}]\n"
+            "1x Negate (m20) 69 [Sideboard]\n"
+            "1x Opt (dom) 60 [Instant,Maybeboard{noDeck}{noPrice}]\n"
+            "1x Bitterblossom (mma) 1 [Tokens]\n"
+            "1x Jorn, God of Winter // Kaldring, the Rimestaff (khm) 317 *F* [Commander{top}]\n"
+            "7x Snow-Covered Forest (mh1) 254 [Land]\n"
+            "1x Snow-Covered Forest (sld) 5 *F* [Foils]\n"
+            "1x Shock (m21) 159 [Cuts]\n"
+        )
+        assert parse_pasted_sections(text) == [
+            ("Creature", 1, "Abominable Treefolk"),
+            ("Instant", 1, "Opt"),
+            ("Categoria Tokens", 1, "Bitterblossom"),
+            ("Comandante", 1, "Jorn, God of Winter // Kaldring, the Rimestaff"),
+            ("Land", 8, "Snow-Covered Forest"),
+            ("Outros", 1, "Shock"),
+        ]
+
     def test_normalized_text_reads_back_the_same(self):
         text = "Deck\n14 Ilha\n1 Sol Ring"
         normalized = normalize_pasted_text(text, {"ilha": "Island"})

@@ -27,6 +27,11 @@ _PASTED_SECTION_RE = re.compile(
 _COUNTED_SECTION_RE = re.compile(r"^([^\d(]+?)\s*\(\d+\)\s*:?$")
 # Seções que não fazem parte das 100 cartas.
 _OUTSIDE_DECK = ("side", "maybe", "considering", "tokens", "about", "companion")
+COMMANDER_SECTION = "Comandante"
+OUT_OF_DECK_RE = re.compile(r"^\s*(?:side|maybe)\s?board\s*$", re.IGNORECASE)
+# Exportação do Archidekt: "1x Opt (dom) 60 [Instant,Draw{noDeck}] ^Tenho,#37d67a^".
+# A primeira categoria decide se a carta está no deck.
+_INLINE_CATEGORY_RE = re.compile(r"\[([^\[\]{},]+)((?:\{\w+\})*)[^\[\]]*\]\s*(?:\^[^^]*\^)?\s*$")
 _CUT_WORDS = frozenset(
     "corte cortes cortar saída saídas saida saidas sai saem retirar cut cuts".split()
 )
@@ -57,6 +62,17 @@ def is_cut_section(title: str) -> bool:
     """True para blocos com cartas a retirar ("# Cortes", "# Saídas")."""
     words = re.findall(r"\w+", (title or "").lower())
     return bool(_CUT_WORDS.intersection(words)) and not words[0].startswith("entra")
+
+
+def safe_section_title(title: str) -> str:
+    """Título que sobrevive à leitura da lista colada.
+
+    "# Tokens" seria pulada e "# Cuts" retiraria as cartas do deck.
+    """
+    title = " ".join((title or "").split())
+    if not title or is_cut_section(title):
+        return "Outros"
+    return f"Categoria {title}" if _PASTED_SECTION_RE.match(title) else title
 
 
 def _clean_card_name(rest: str) -> str:
@@ -142,12 +158,14 @@ def parse_pasted_sections(text: str) -> list[tuple[str, int, str]]:
     """Lê lista colada em (seção, quantidade, nome), somando repetições.
 
     Aceita "14x Island", "14 Island", "1 Sol Ring (CMM) 464" e nomes soltos.
-    Sideboard, maybeboard e afins ficam de fora.
+    Sideboard, maybeboard e afins ficam de fora. Sem títulos de seção, vale a
+    categoria entre colchetes no fim da linha.
     """
     section = "Deck"
     skipping = False
     order: list[tuple[str, str]] = []
     totals: dict[tuple[str, str], tuple[int, str]] = {}
+    inline_sections: dict[str, str] = {}
     for line in (text or "").splitlines():
         stripped = line.strip().lstrip("-*•").strip()
         if not stripped:
@@ -156,7 +174,7 @@ def parse_pasted_sections(text: str) -> list[tuple[str, int, str]]:
         if known:
             title = known.group(1).lower()
             skipping = title.startswith(_OUTSIDE_DECK)
-            section = "Comandante" if title.startswith("com") else "Deck"
+            section = COMMANDER_SECTION if title.startswith("com") else "Deck"
             continue
         if stripped.startswith(("#", "//")):
             skipping = False
@@ -169,12 +187,25 @@ def parse_pasted_sections(text: str) -> list[tuple[str, int, str]]:
             continue
         if skipping or stripped.upper().startswith("SB:"):
             continue
+        card_section = section
+        inline = _INLINE_CATEGORY_RE.search(stripped)
+        if inline:
+            category = inline.group(1).strip()
+            if "{noDeck}" in inline.group(2) or OUT_OF_DECK_RE.match(category):
+                continue
+            if section == "Deck":
+                card_section = (
+                    COMMANDER_SECTION if category == "Commander" else safe_section_title(category)
+                )
         match = PASTED_LINE_RE.match(stripped)
         qty = int(match.group(1)) if match else 1
         name = _clean_card_name(match.group(2) if match else stripped)
         if qty < 1 or len(name) < 2:
             continue
-        key = (section, name.lower())
+        if card_section != section:
+            # Outra impressão da mesma carta, mesmo em outra categoria: soma.
+            card_section = inline_sections.setdefault(name.lower(), card_section)
+        key = (card_section, name.lower())
         if key not in totals:
             order.append(key)
             totals[key] = (0, name)

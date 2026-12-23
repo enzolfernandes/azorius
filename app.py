@@ -13,6 +13,7 @@ import re
 import streamlit as st
 import streamlit.components.v1 as components
 
+from services.archidekt import ArchidektError, fetch_archidekt_deck, format_archidekt_export
 from services.config import (
     RULES_FILE,
     CHROMA_DIR,
@@ -552,6 +553,12 @@ def render_assembled_deck_sidebar(assembled: list[dict]) -> None:
         )
         with st.expander("Copiar (texto)", expanded=False):
             st.code(export, language=None)
+        with st.expander("Copiar para o Archidekt", expanded=False):
+            st.caption(
+                "No Archidekt, abra ou crie um deck, clique em Import cards e cole. "
+                "O site não aceita acentos nas categorias, por isso eles saem."
+            )
+            st.code(format_archidekt_export(assembled), language=None)
 
         for section, cards in group_by_section(assembled):
             section_qty = sum(int(c["qty"]) for c in cards)
@@ -1046,9 +1053,43 @@ def _upgrade_notes(analysis: dict, warning: str | None) -> list[str]:
     return notes
 
 
+def _render_archidekt_import() -> None:
+    """Preenche o formulário de melhoria com um deck público do Archidekt."""
+    with st.form("archidekt_form"):
+        link = st.text_input(
+            "Link do Archidekt (opcional)",
+            placeholder="https://archidekt.com/decks/123456",
+            key="archidekt_link",
+        )
+        submitted = st.form_submit_button("Importar")
+    if not submitted:
+        return
+    try:
+        with st.spinner("Lendo o deck no Archidekt..."):
+            deck = fetch_archidekt_deck(link)
+    except ArchidektError as exc:
+        st.error(str(exc))
+        return
+    st.session_state.upgrade_commander = deck.commander
+    st.session_state.upgrade_paste = deck.text
+    title = f"{deck.name} de {deck.owner}" if deck.owner else deck.name
+    # O nome vem de terceiros: sem escapar, viraria link ou imagem na tela.
+    title = re.sub(r"([\\`*_\[\]<>$!:#~])", r"\\\1", title)
+    st.success(
+        f"{deck.total} cartas importadas de {title}: {deck.url}. "
+        "Confira abaixo e clique em Auditar."
+    )
+    for note in deck.notes:
+        st.warning(note)
+
+
 def _render_upgrade_panel(provider) -> None:
     st.subheader("Melhorar lista")
-    st.caption("Cole a lista do Moxfield, Arena ou `Nx Nome`. O Python audita gaps; o LLM sugere upgrades.")
+    st.caption(
+        "Importe do Archidekt ou cole a lista do Moxfield, Arena ou `Nx Nome`. "
+        "O Python audita gaps; o LLM sugere upgrades."
+    )
+    _render_archidekt_import()
     with st.form("upgrade_form"):
         commander = st.text_input("Comandante (opcional)", key="upgrade_commander")
         bracket = st.select_slider(
