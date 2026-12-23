@@ -19,6 +19,12 @@ def fixed_dollar(monkeypatch):
     monkeypatch.setattr(prices, "_refresh_at", float("inf"))
 
 
+@pytest.fixture(autouse=True)
+def no_set_list(monkeypatch):
+    """Nenhum teste busca a lista de coleções no Scryfall."""
+    monkeypatch.setattr("services.research.list_sets", lambda: [])
+
+
 @pytest.fixture
 def isolated_data_dir(tmp_path, monkeypatch):
     """Redireciona DATA_DIR e caminhos derivados para um diretório temporário."""

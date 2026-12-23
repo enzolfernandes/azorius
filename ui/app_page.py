@@ -62,11 +62,11 @@ from services.llm_engine import (
     chat_deckbuilder_upgrade,
     extract_card_names_from_answer,
     extract_card_names_llm,
-    generate_judge_ruling,
     introduce_autopilot_deck,
     rewrite_rules_query,
 )
 from services.providers import ProviderError, get_provider
+from services.research import plan_research, stream_answer
 from services.scryfall_api import fetch_card_data, fetch_card_image_url, fetch_card_market_info, prefetch_cards
 from services.vector_db import (
     JUDGE_RULES,
@@ -812,6 +812,9 @@ def run_judge_mode(provider, settings) -> None:
         if c["rulings"] is None
     ]
 
+    with st.spinner("Vendo o que a pergunta pede..."):
+        research = plan_research(provider, question, history, warnings=notes)
+
     try:
         with st.spinner("Procurando nas regras oficiais..."):
             search_query = rewrite_rules_query(
@@ -820,10 +823,12 @@ def run_judge_mode(provider, settings) -> None:
             rules_context = query_rules(
                 collection, provider.embed, search_query, n_results=JUDGE_RULES
             )
-        stream = generate_judge_ruling(
-            provider, cards, rules_context, question, history, missing_cards
+        stream = stream_answer(
+            provider, cards, rules_context, question, history, missing_cards,
+            research, warnings=notes,
         )
-        with st.spinner("O juiz está analisando. Pode demorar um pouco..."):
+        doing = "pesquisando" if research.needed else "analisando"
+        with st.spinner(f"O juiz está {doing}. Pode demorar um pouco..."):
             first_chunk = next(stream, "")
         answer = _show_while_written(itertools.chain([first_chunk], stream))
     except (VectorDBError, ProviderError) as exc:

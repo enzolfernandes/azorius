@@ -10,7 +10,9 @@ import html
 import re
 import unicodedata
 
+from services.card_preview import WEB_LINK
 from services.mana_symbols import MANA_SYMBOL_RE
+from services.research import SOURCES_HEADER
 
 _SYMBOL_WORDS = {
     "W": "branco", "U": "azul", "B": "preto", "R": "vermelho", "G": "verde", "C": "incolor",
@@ -29,7 +31,8 @@ def _symbol(match: re.Match[str]) -> str:
 def spoken(text: str) -> str:
     """Texto como deve ser dito, uma frase por linha."""
     phrases: list[str] = []
-    for line in (text or "").splitlines():
+    # A lista de fontes é para tocar, não para ouvir.
+    for line in WEB_LINK.sub(r"\1", (text or "").partition(SOURCES_HEADER)[0]).splitlines():
         line = _MARKS.sub("", _LINE_START.sub("", line))
         line = re.sub(r"^\s*(\d+)\.\s+", r"\1, ", line)
         line = MANA_SYMBOL_RE.sub(_symbol, line)
