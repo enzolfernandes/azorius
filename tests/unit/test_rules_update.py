@@ -107,4 +107,4 @@ def test_index_follows_the_file(site, tmp_path):
     sync("100.1. Um.\n100.2. Dois.\n100.3. Três.")
     after = sync("100.1. Um.\n100.2. Dois mudou.\n100.4. Quatro.")
     assert after == {"100.1": "100.1. Um.", "100.2": "100.2. Dois mudou.", "100.4": "100.4. Quatro."}
-    assert embedded == ["100.2. Dois mudou.", "100.4. Quatro."]
+    assert embedded == [": 100.2. Dois mudou.", ": 100.4. Quatro."]

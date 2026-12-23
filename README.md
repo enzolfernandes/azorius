@@ -25,7 +25,7 @@ decks de Commander. Ele tem dois modos:
   - `prices.py` — escolhe entre preço real e estimativa; dólar do dia com cache e reserva.
   - `mana_symbols.py` — `{C}`, `{W/U}`, `{T}` etc. → ícones SVG do Scryfall na UI.
   - `conversations.py` — persistência local de chats (Juiz / Deckbuilder).
-  - `vector_db.py` — chunking das regras e persistência/consulta no ChromaDB.
+  - `vector_db.py` — índice das regras no ChromaDB: busca por sub-regra e devolve a regra inteira.
   - `judge_eval.py` — medição do juiz com perguntas de resposta conhecida.
   - `llm_engine.py` — prompt do juiz, chat agentic do Deckbuilder e streaming.
 - `scripts/setup_rules.py` — download automático do arquivo oficial de Regras Abrangentes (.txt).

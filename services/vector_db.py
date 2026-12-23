@@ -19,12 +19,12 @@ from .rules_setup import RulesDownloadError, ensure_rules_file
 COLLECTION_NAME = "mtg_comprehensive_rules"
 
 # Uma regra numerada no nível "100.1." inicia um novo chunk; sub-regras com
-# letra ("100.1a") permanecem no mesmo chunk da regra-mãe, preservando o
-# contexto completo de cada regra — melhor que chunks de tamanho fixo para
-# texto normativo.
+# letra ("100.1a") permanecem no mesmo chunk da regra-mãe, que é o que o juiz
+# recebe. A busca, porém, é feita por sub-regra (ver `search_pieces`).
 RULE_START_PATTERN = re.compile(r"^(\d{3}\.\d+)\.\s")
 # Títulos de seção ("6. Spells, Abilities, and Effects", "601. Casting Spells").
-SECTION_TITLE_PATTERN = re.compile(r"^\d(?:\d{2})?\.\s")
+SECTION_TITLE_PATTERN = re.compile(r"^\d(?:\d{2})?\.\s+(.*)$")
+PIECE_START_PATTERN = re.compile(r"^(\d{3}\.\d+[a-z]?)\.?\s")
 
 EmbedFn = Callable[[list[str]], list[list[float]]]
 
@@ -44,17 +44,23 @@ def parse_rules_chunks(rules_text: str) -> list[dict]:
 
     Cada chunk corresponde a uma regra numerada (ex.: 601.2) junto com todas
     as suas sub-regras (601.2a, 601.2b...). Retorna dicts:
-        {"rule_number": "601.2", "text": "601.2. To cast a spell..."}
+        {"rule_number": "601.2", "title": "Casting Spells",
+         "text": "601.2. To cast a spell..."}
     """
     chunks: list[dict] = []
     current_number: str | None = None
     current_lines: list[str] = []
+    title = ""
 
     def flush() -> None:
         nonlocal current_number, current_lines
         if current_number and current_lines:
             chunks.append(
-                {"rule_number": current_number, "text": "\n".join(current_lines).strip()}
+                {
+                    "rule_number": current_number,
+                    "title": title,
+                    "text": "\n".join(current_lines).strip(),
+                }
             )
         current_number = None
         current_lines = []
@@ -72,14 +78,32 @@ def parse_rules_chunks(rules_text: str) -> list[dict]:
             flush()
             current_number = match.group(1)
             current_lines = [stripped]
-        elif SECTION_TITLE_PATTERN.match(stripped):
+        elif section := SECTION_TITLE_PATTERN.match(stripped):
             flush()
+            title = section.group(1)
         elif current_number and stripped:
             # Sub-regras e exemplos. Linhas em branco não encerram o chunk.
             current_lines.append(stripped)
 
     flush()
     return chunks
+
+
+def search_pieces(chunk: dict) -> dict[str, str]:
+    """Divide uma regra em {número: texto}, um item por sub-regra.
+
+    O modelo local de embeddings lê só 256 tokens: indexada inteira, uma regra
+    longa como a 704.5 (ações baseadas no estado) só seria achada pelo começo.
+    """
+    pieces: dict[str, str] = {}
+    current = chunk["rule_number"]
+    for line in chunk["text"].split("\n"):
+        match = PIECE_START_PATTERN.match(line)
+        # Um exemplo pode começar citando outra regra; só vale sub-regra desta.
+        if match and match.group(1).rstrip("abcdefghijklmnopqrstuvwxyz") == chunk["rule_number"]:
+            current = match.group(1)
+        pieces[current] = f"{pieces[current]}\n{line}" if current in pieces else line
+    return pieces
 
 
 def initialize_db(
@@ -114,24 +138,33 @@ def initialize_db(
     if not chunks:
         raise VectorDBError("Nenhuma regra encontrada no arquivo — formato inesperado.")
 
-    stored = collection.get(include=["documents"])
-    existing = dict(zip(stored["ids"], stored["documents"] or []))
-    pending = [c for c in chunks if existing.get(c["rule_number"]) != c["text"]]
+    wanted = {
+        piece_id: (text, {"rule_number": chunk["rule_number"], "title": chunk["title"]})
+        for chunk in chunks
+        for piece_id, text in search_pieces(chunk).items()
+    }
+    # Índices antigos, com a regra inteira por item, não têm "title" e são refeitos.
+    stored = collection.get(include=["documents", "metadatas"])
+    existing = {
+        piece_id: (text, dict(meta or {}))
+        for piece_id, text, meta in zip(
+            stored["ids"], stored["documents"] or [], stored["metadatas"] or []
+        )
+    }
+    pending = [piece_id for piece_id in wanted if existing.get(piece_id) != wanted[piece_id]]
 
     for start in range(0, len(pending), ADD_BATCH_SIZE):
         batch = pending[start : start + ADD_BATCH_SIZE]
+        texts = [wanted[piece_id][0] for piece_id in batch]
+        metas = [wanted[piece_id][1] for piece_id in batch]
         try:
-            embeddings = embed_fn([chunk["text"] for chunk in batch])
+            # O título da seção dá contexto a sub-regras curtas.
+            embeddings = embed_fn([f"{m['title']}: {t}" for t, m in zip(texts, metas)])
         except Exception as exc:
             raise VectorDBError(f"Falha ao gerar embeddings das regras: {exc}") from exc
-        collection.upsert(
-            ids=[chunk["rule_number"] for chunk in batch],
-            documents=[chunk["text"] for chunk in batch],
-            embeddings=embeddings,
-            metadatas=[{"rule_number": chunk["rule_number"]} for chunk in batch],
-        )
+        collection.upsert(ids=batch, documents=texts, embeddings=embeddings, metadatas=metas)
 
-    removed = sorted(existing.keys() - {chunk["rule_number"] for chunk in chunks})
+    removed = sorted(existing.keys() - wanted.keys())
     for start in range(0, len(removed), ADD_BATCH_SIZE):
         collection.delete(ids=removed[start : start + ADD_BATCH_SIZE])
 
@@ -144,21 +177,37 @@ def query_rules(
     question: str,
     n_results: int = 5,
 ) -> list[dict]:
-    """Retorna as regras mais similares à pergunta.
+    """Retorna as regras mais similares à pergunta, da melhor para a pior.
 
-    Cada resultado é {"rule_number": str, "text": str}.
+    A busca é por sub-regra, mas cada regra conta uma vez e volta inteira:
+    {"rule_number": str, "text": str}.
     """
     try:
         question_embedding = embed_fn([question])[0]
-        results = collection.query(
-            query_embeddings=[question_embedding], n_results=n_results
+        total = collection.count()
+        limit = min(n_results * 4, total)
+        rules: list[str] = []
+        while limit:
+            found = collection.query(
+                query_embeddings=[question_embedding], n_results=limit, include=["metadatas"]
+            )
+            rules = list(dict.fromkeys(m["rule_number"] for m in found["metadatas"][0]))
+            if len(rules) >= n_results or limit == total:
+                break
+            limit = min(limit * 2, total)
+        rules = rules[:n_results]
+        if not rules:
+            return []
+        stored = collection.get(
+            where={"rule_number": {"$in": rules}}, include=["documents", "metadatas"]
         )
     except Exception as exc:
         raise VectorDBError(f"Falha na consulta ao banco vetorial: {exc}") from exc
 
-    documents = results.get("documents", [[]])[0]
-    metadatas = results.get("metadatas", [[]])[0]
-    return [
-        {"rule_number": meta.get("rule_number", "?"), "text": doc}
-        for doc, meta in zip(documents, metadatas)
-    ]
+    texts: dict[str, list[str]] = {}
+    # A ordem dos números ("601.2", "601.2a", "601.2b") é a do documento.
+    for _id, text, meta in sorted(
+        zip(stored["ids"], stored["documents"], stored["metadatas"]), key=lambda x: x[0]
+    ):
+        texts.setdefault(meta["rule_number"], []).append(text)
+    return [{"rule_number": rule, "text": "\n".join(texts[rule])} for rule in rules]
