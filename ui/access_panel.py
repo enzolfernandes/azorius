@@ -1,4 +1,4 @@
-"""Ajustes do acesso de fora: login do dono, link público e aparelhos conectados."""
+"""Ajustes do acesso externo: login do dono, link público e aparelhos conectados."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from ui.gate import EXIT_PATH
 
 
 def render() -> None:
-    st.header("Acesso de fora")
+    st.header("Acesso externo")
     if not visitors.is_on_this_computer():
         st.caption("O link e a senha só mudam no computador onde o Azorius roda.")
         st.html(f'<a href="{EXIT_PATH}" target="_self">Sair deste aparelho</a>')
