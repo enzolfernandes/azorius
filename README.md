@@ -7,7 +7,7 @@ decks de Commander. Ele tem dois modos:
   cartas via Scryfall, resposta por LLM (Gemini, OpenAI ou Claude) com contexto recuperado.
 - **Modo Deckbuilder** — chat agentic em micro-passos, geração rápida (motor Python) ou
   melhoria de lista colada. Orçamento em **R$**: preço da LigaMagic ou, se ela não
-  informar, estimativa pela cotação fixa do dólar, sempre identificada como tal.
+  informar, estimativa pelo dólar do dia (PTAX do Banco Central), sempre identificada como tal.
 
 ## Arquitetura
 
@@ -22,6 +22,7 @@ decks de Commander. Ele tem dois modos:
   - `deck_themes.py` / `card_roles.py` / `deck_brackets.py` — temas do comandante, função da carta e limites de bracket.
   - `decklist_parse.py` / `deck_upgrade.py` — parse de listas e auditoria de upgrade.
   - `ligamagic_prices.py` — preços BRL (cache em disco) com degradação elegante.
+  - `prices.py` — escolhe entre preço real e estimativa; dólar do dia com cache e reserva.
   - `mana_symbols.py` — `{C}`, `{W/U}`, `{T}` etc. → ícones SVG do Scryfall na UI.
   - `conversations.py` — persistência local de chats (Juiz / Deckbuilder).
   - `vector_db.py` — chunking das regras e persistência/consulta no ChromaDB.
@@ -89,6 +90,7 @@ No Deckbuilder, a sidebar **Lista do deck** acumula os pacotes sugeridos (com do
 Conversas ficam em `data/conversations/`. Botão **↻ Repetir / próxima** reenvia a última mensagem.
 
 Preços estimados e cartas sem preço são sinalizados na tela.
+Em 23/12/2026 a LigaMagic barrava o app com verificação antirrobô, na nuvem e em casa, então na prática os preços são estimativas.
 
 ## Compartilhar com pessoas próximas
 

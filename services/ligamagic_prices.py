@@ -1,7 +1,7 @@
 """Preços em BRL via LigaMagic (HTTP best-effort + cache em disco).
 
 Fonte preferencial de orçamento no mercado Brasil. Em falha devolve None;
-o chamador pode estimar BRL a partir do USD Scryfall (cotação fixa) sem
+o chamador pode estimar BRL a partir do USD Scryfall (services/prices.py) sem
 exibir dólar ao usuário.
 """
 
@@ -131,11 +131,7 @@ def _extract_price_from_html(html: str) -> float | None:
             if parsed is not None:
                 return parsed
 
-    # Fallback: primeira ocorrência de R$ no texto visível.
-    for match in re.finditer(r"R\$\s*[\d.,]+", soup.get_text(" ", strip=True)):
-        parsed = _parse_brl_text(match.group(0))
-        if parsed is not None:
-            return parsed
+    # O primeiro "R$" solto da página pode ser frete ou outra carta: não serve.
     return None
 
 

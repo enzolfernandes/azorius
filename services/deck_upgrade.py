@@ -11,7 +11,6 @@ from collections import defaultdict
 from typing import Any
 
 from services.card_roles import LAND, classify_role
-from services.config import resolve_brl_price
 from services.deck_composition import (
     PACKAGE_LABELS_PT,
     PACKAGE_RANGES,
@@ -21,6 +20,7 @@ from services.deck_composition import (
 from services.deck_engine import price_source
 from services.decklist_parse import parse_pasted_decklist
 from services.ligamagic_prices import fetch_ligamagic_brl
+from services.prices import resolve_brl_price
 from services.scryfall_api import fetch_card_market_info, fetch_commander, prefetch_cards
 
 
