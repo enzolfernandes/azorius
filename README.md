@@ -218,6 +218,8 @@ respostas está em `RESPONSE_STYLE`, no `services/llm_engine.py`. O que falta fa
   - `deck_selection.py` — nota das cartas, curva do bracket e troca para caber no orçamento.
   - `deck_themes.py` / `card_roles.py` / `deck_brackets.py` — temas do comandante, função da carta e limites de bracket.
   - `decklist_parse.py` / `deck_upgrade.py` — parse de listas e auditoria de upgrade.
+  - `deck_assembly.py` / `deck_composition.py` — deck que se acumula na conversa e composição de referência.
+  - `card_preview.py` — nomes de cartas e números de regra que abrem ao toque.
   - `bracket_change.py` / `bracket_swaps.py` — sobem ou baixam o bracket de um deck pronto, com o motivo de cada troca.
   - `deck_speed.py` — turno estimado em que a lista ameaça vencer.
   - `spellbook.py` — combos de duas cartas e cartas restritas, pela API do Commander Spellbook.
@@ -242,6 +244,7 @@ respostas está em `RESPONSE_STYLE`, no `services/llm_engine.py`. O que falta fa
   - `app_page.py` — Juiz, Decks e Ajustes; `access_panel.py` — ajustes do acesso externo.
   - `table_panel.py` / `table_room.py` — painel da mesa e o chat comum.
   - `skins.py` / `blocks.py` — cores, fontes, logo e ornamentos dos três visuais e os blocos de tela.
+  - `rules.py` — texto oficial das regras para consulta na tela.
   - `voice.py` / `speech.py` — campo de mensagem com microfone e o botão Ouvir.
 - `scripts/setup_rules.py` — download automático do arquivo oficial de Regras Abrangentes (.txt).
 - `scripts/evaluate_judge.py` — roda essa medição (perguntas em `evals/judge_questions.json`).
