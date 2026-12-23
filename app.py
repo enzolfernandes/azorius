@@ -6,6 +6,7 @@ app abre direto; pelo link público, só com senha ou com o código da sala.
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import webbrowser
 from collections.abc import AsyncIterator
@@ -14,11 +15,20 @@ from contextlib import asynccontextmanager
 import streamlit as st
 from starlette.middleware import Middleware
 
-from services import dictation
+from services import dictation, providers
+from services.config import load_ui_defaults
 from ui import visitors
 from ui.gate import Gate
 
-WARM_UP_AFTER_SECONDS = 15
+WARM_UP_AFTER_SECONDS = 5
+
+
+def _warm_up() -> None:
+    """Carrega o que é lento enquanto a pessoa ainda escreve a primeira pergunta."""
+    # Uma falha aqui aparece na tela quando a pergunta usar a biblioteca.
+    with contextlib.suppress(Exception):
+        providers.preload(load_ui_defaults()[0])
+    dictation.warm_up()
 
 
 @asynccontextmanager
@@ -28,8 +38,8 @@ async def _lifespan(_app: st.App) -> AsyncIterator[None]:
     if not st.get_option("server.headless"):
         address = f"http://127.0.0.1:{st.get_option('server.port')}"
         threading.Thread(target=webbrowser.open, args=(address,), daemon=True).start()
-    # Espera a tela abrir: carregar o ditado ocupa o processador por alguns segundos.
-    warm_up = threading.Timer(WARM_UP_AFTER_SECONDS, dictation.warm_up)
+    # Espera a tela abrir, porque carregar bibliotecas disputa o processador com ela.
+    warm_up = threading.Timer(WARM_UP_AFTER_SECONDS, _warm_up)
     warm_up.daemon = True
     warm_up.start()
     try:

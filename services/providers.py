@@ -10,6 +10,8 @@ sem tocar em código.
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator
+from functools import cached_property
+import importlib
 import json
 import re
 import time
@@ -25,6 +27,9 @@ MAX_TOOL_ROUNDS = 6
 
 # Teto de buscas na web por resposta: cada uma é cobrada à parte pelo provedor.
 MAX_WEB_SEARCHES = 3
+
+
+_LIBRARIES = {"gemini": "google.genai", "openai": "openai", "claude": "anthropic"}
 
 
 class ProviderError(Exception):
@@ -59,6 +64,11 @@ class AIProvider(ABC):
     """
 
     searches_web = False
+
+    def __init__(self, api_key: str):
+        # A biblioteca do provedor só é carregada no primeiro uso (`_client`): a do
+        # Claude chega a levar 10 segundos, e a tela não precisa esperar por ela.
+        self._api_key = api_key
 
     @abstractmethod
     def stream_chat(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
@@ -100,11 +110,11 @@ class GeminiProvider(AIProvider):
     MAX_EMBED_RETRIES = 8
     DEFAULT_RETRY_DELAY = 60.0
 
-    def __init__(self, api_key: str):
-        # Import local: quem usa OpenAI não precisa do SDK do Google carregado.
+    @cached_property
+    def _client(self):
         from google import genai
 
-        self._client = genai.Client(api_key=api_key)
+        return genai.Client(api_key=self._api_key)
 
     def stream_chat(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
         from google.genai import types
@@ -260,10 +270,11 @@ class OpenAIProvider(AIProvider):
     EMBED_MODEL = "text-embedding-3-small"
     searches_web = True
 
-    def __init__(self, api_key: str):
+    @cached_property
+    def _client(self):
         from openai import OpenAI
 
-        self._client = OpenAI(api_key=api_key)
+        return OpenAI(api_key=self._api_key)
 
     def stream_chat(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
         try:
@@ -446,10 +457,14 @@ class ClaudeProvider(AIProvider):
     searches_web = True
 
     def __init__(self, api_key: str):
+        super().__init__(api_key)
+        self._embedder = None
+
+    @cached_property
+    def _client(self):
         from anthropic import Anthropic
 
-        self._client = Anthropic(api_key=api_key)
-        self._embedder = None
+        return Anthropic(api_key=self._api_key)
 
     @staticmethod
     def _raise_if_refused(response: Any) -> None:
@@ -613,6 +628,11 @@ class ClaudeProvider(AIProvider):
             )
         except Exception as exc:
             raise _api_error("Claude", exc) from exc
+
+
+def preload(provider_name: str) -> None:
+    """Carrega a biblioteca do provedor, para a primeira pergunta não esperar por ela."""
+    importlib.import_module(_LIBRARIES[provider_name])
 
 
 def get_provider(settings: Settings) -> AIProvider:
