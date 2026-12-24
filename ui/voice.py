@@ -21,8 +21,8 @@ def engine_label() -> str:
         return (
             "O áudio vira texto neste PC e não sai dele. Para acertar mais, crie uma chave "
             "gratuita em https://console.groq.com/keys, coloque a linha `GROQ_API_KEY=...` no "
-            "arquivo `.env` e reabra o app. O áudio passa a ir para o Groq, inclusive o dos "
-            "convidados."
+            "arquivo `.env`, feche o Azorius e abra de novo. O áudio passa a ir para o Groq, "
+            "inclusive o dos convidados."
         )
     label = "O áudio vai para o Groq, que devolve o texto. Se ele falhar, este PC faz o ditado."
     if groq_speech.problem():

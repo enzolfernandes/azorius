@@ -164,3 +164,14 @@ def test_forms_refuse_other_sites_and_floods(password):
     assert client.post("/entrar", data=data, headers={"Origin": PUBLIC}).status_code == 303
     assert visitor().post("/entrar", content=b"x" * 5000).status_code == 413
     assert visitor().post("/entrar", content=b"&".join([b"a=1"] * 50)).status_code == 401
+
+
+def test_only_the_owner_learns_what_closing_would_interrupt(room, monkeypatch):
+    here = visitor("http://127.0.0.1:8501", {})
+    assert here.get("/ocupado").text == "Há uma sala aberta na Mesa."
+    room.close()
+    assert here.get("/ocupado").text == ""
+    with monkeypatch.context() as answering:
+        answering.setattr("services.generation.any_running", lambda: True)
+        assert here.get("/ocupado").text == "Há uma resposta sendo escrita."
+    assert visitor().get("/ocupado").status_code == 401

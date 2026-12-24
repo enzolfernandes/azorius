@@ -29,6 +29,7 @@ Backlog e status. Itens `[x]` já estão no código.
 
 - [x] **Histórico de conversas** — JSON em `data/conversations/`; gaveta ☰ com busca, renomear e apagar (Juiz e Decks separados).
 - [x] **Geração em segundo plano** — Juiz, Mesa e Decks respondem fora da tela (`services/generation.py`); trocar de aba não interrompe, e o ☰ aparece em todas as abas.
+- [x] **Bandeja do Windows** — abre sem terminal, com registro de erros e aviso se parar (`azorius.pyw`).
 - [x] **Reenviar última mensagem** — botão que repete a última mensagem do usuário.
 - [x] **Três visuais da guilda Azorius** — Sova, Lyev e Jelenn, cada um claro, escuro ou igual ao aparelho; valem também na sala.
 - [x] **Celular** — menu sempre visível, resposta começa no veredito, deck e conversa alternados.
