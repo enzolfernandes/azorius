@@ -151,3 +151,19 @@ def test_card_grid_folds_after_twelve():
     cards = [{"name": f"c{i}", "image_url": f"https://img/{i}.jpg"} for i in range(14)]
     assert "Mais 2 cartas" in blocks.card_grid(cards, popover_ids("t"))
     assert blocks.card_grid([], popover_ids("t")) == ""
+
+
+def test_waits_show_the_mascot_in_the_right_mood():
+    loading = blocks.progress("Lendo <o> deck...")
+    assert 'class="az-mascot spins"' in loading and "Lendo &lt;o&gt; deck..." in loading
+    assert 'class="az-mascot thinks"' in blocks.progress("Analisando...", blocks.THINKS)
+    assert 'class="az-mascot looks"' in blocks.empty("Qual é a dúvida?", "Conte a jogada.")
+
+
+@pytest.mark.parametrize("skin_id", list(skins.SKINS))
+def test_every_look_animates_the_mascot_and_the_native_spinner(skin_id):
+    css = skins.css(skin_id, skins.AUTO)
+    assert "--mascot:url(" in css
+    # O giro vale para as esperas do app e para o `st.spinner` do Streamlit.
+    assert ":is(.az-mascot.spins,[data-testid=stSpinnerIcon])::before{animation:az-spin" in css
+    assert "@keyframes az-blink" in css and "@keyframes az-ponder" in css

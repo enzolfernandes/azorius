@@ -33,24 +33,44 @@ class Skin:
     deck_as_images: bool = False
 
 
-def _mask(width: int, height: int, body: str) -> str:
+def _mask(width: int, height: int, body: str, origin: str = "0 0") -> str:
     svg = (
         f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' "
-        f"viewBox='0 0 {width} {height}'><g fill='none' stroke='#000'>{body}</g></svg>"
+        f"viewBox='{origin} {width} {height}'><g fill='none' stroke='#000'>{body}</g></svg>"
     )
     return f'url("data:image/svg+xml,{quote(svg)}")'
 
 
 # O símbolo da guilda em traço mínimo: triângulo aberto por um círculo, com um anel
 # no centro. `ui/icon.png`, o ícone da aba, é o mesmo desenho em branco sobre azul.
-_MARK = _mask(
-    64,
-    57,
+_MARK_CORNERS = (
     "<path fill='#000' stroke='none' d='M32.0 2.0L43.5 21.7A19.2 19.2 0 0 0 20.5 21.7Z"
     "M62.5 54.8L39.7 54.8A19.2 19.2 0 0 0 51.0 35.0Z"
     "M1.5 54.8L12.9 35.0A19.2 19.2 0 0 0 24.3 54.8Z'/>"
-    "<circle cx='32' cy='37.2' r='11.5' stroke-width='5'/>",
 )
+_MARK = _mask(64, 57, _MARK_CORNERS + "<circle cx='32' cy='37.2' r='11.5' stroke-width='5'/>")
+
+# O mascote é o mesmo símbolo com vida: as três pontas giram em volta do anel, que é o
+# olho. Aqui só as pontas, num quadrado centrado no anel, onde cabe a volta inteira.
+_MASCOT_BODY = _mask(72, 72, _MARK_CORNERS, origin="-4 1.2")
+
+# O olho é desenhado em CSS (anel de borda, pupila de fundo) para piscar e olhar em volta.
+# `--s` é o lado do quadrado; o desenho ocupa os 3/4 de cima, como o símbolo parado.
+MASCOT_CSS = """
+:is(.az-mascot,[data-testid=stSpinnerIcon]){--s:34px;position:relative;display:inline-block;flex:none;box-sizing:border-box;width:var(--s)!important;height:var(--s)!important;margin:0 0 calc(var(--s)*-.22);padding:0;border:0!important;border-radius:0!important;background:none!important;color:var(--link);animation:none!important}
+:is(.az-mascot,[data-testid=stSpinnerIcon])::before{content:"";position:absolute;inset:0;background:currentColor;-webkit-mask:var(--mascot) center/contain no-repeat;mask:var(--mascot) center/contain no-repeat}
+:is(.az-mascot,[data-testid=stSpinnerIcon])::after{content:"";position:absolute;inset:30.56%;box-sizing:border-box;border:calc(var(--s)*.0694) solid;border-radius:50%;background:radial-gradient(closest-side,currentColor 86%,transparent) 50% 50%/46% 46% no-repeat;animation:az-blink 4.6s infinite}
+:is(.az-mascot.spins,[data-testid=stSpinnerIcon])::before{animation:az-spin 2.7s linear infinite}
+:is(.az-mascot.spins,[data-testid=stSpinnerIcon])::after{animation-duration:2.9s}
+span:has(>[data-testid=stSpinnerIcon]){width:auto;height:auto}button [data-testid=stSpinnerIcon]{--s:24px}
+.az-mascot.thinks::before{animation:az-ponder 1.5s cubic-bezier(.6,0,.2,1) infinite}
+.az-mascot:is(.thinks,.looks)::after{animation:az-blink 3.7s infinite,az-look 5.2s ease-in-out infinite}
+@keyframes az-spin{to{transform:rotate(1turn)}}
+@keyframes az-ponder{0%{transform:rotate(0)}55%,100%{transform:rotate(120deg)}}
+@keyframes az-blink{0%,91%,100%{transform:none}95%{transform:scaleY(.12)}}
+@keyframes az-look{0%,12%,88%,100%{background-position:50% 50%}22%,38%{background-position:8% 40%}50%,66%{background-position:92% 40%}76%{background-position:50% 8%}}
+@media(prefers-reduced-motion:reduce){:is(.az-mascot,[data-testid=stSpinnerIcon])::before{animation:none!important}}
+"""
 
 _ARCHES = _mask(
     36,
@@ -159,7 +179,7 @@ button:focus-visible,summary:focus-visible{outline:3px solid var(--link)!importa
 
 .st-key-az-topo{position:fixed;top:0;left:0;right:0;z-index:999980;width:auto!important;flex-wrap:nowrap!important;gap:8px;padding:8px var(--edge)!important;background:var(--bar)}
 .az-brand{display:flex;align-items:center;gap:9px;color:var(--on-bar);font-weight:800;font-size:20px;line-height:1.1}
-.az-brand::before{content:"";width:31px;height:28px;flex:none;background:currentColor;-webkit-mask:var(--mark) center/contain no-repeat;mask:var(--mark) center/contain no-repeat}
+.az-brand .az-mascot{--s:35px;color:inherit}.az-brand .az-mascot::after{animation-duration:7s}
 @media(max-width:640px){.st-key-az-topo .az-brand{font-size:0;gap:0}}
 .az-left{display:flex;align-items:center;gap:6px}
 .az-menu{all:unset;cursor:pointer;box-sizing:border-box;width:40px;height:38px;margin-left:-10px;flex:none;display:grid;place-items:center;border-radius:10px;color:var(--on-bar)}
@@ -213,15 +233,13 @@ button[kind=tertiary]{color:var(--link)!important}
 [data-testid=stChatInput] button:is([data-testid=stChatInputMicButton],[data-testid=stChatInputCancelButton]){background:transparent!important;color:var(--link)!important}
 [data-testid=stChatInputMicButton] svg,[data-testid=stChatInputCancelButton] svg,[data-testid=stChatInputApproveButton] svg{width:22px!important;height:22px!important}
 [data-testid=stAlertContainer]{background:var(--panel)!important;border:1px solid var(--line)}[data-testid=stAlertContainer] *{color:var(--ink)!important}
-[data-testid=stSpinner] *{color:var(--ink)}[data-testid=stSpinnerIcon]{border-color:var(--line);border-top-color:var(--link)}
+[data-testid=stSpinner] *{color:var(--ink)}
 [data-testid=stMetricValue]{color:var(--link);font:800 44px/1.1 var(--title-font),sans-serif;letter-spacing:.08em}
 .stApp pre,.stApp code,[data-testid=stPopoverBody] :is(pre,code,code *){background:var(--panel)!important;color:var(--ink)!important}
 
 .st-key-az-entrada{position:fixed;bottom:0;left:var(--left);right:var(--edge);width:auto!important;z-index:99;background:var(--bg);padding:10px 0 calc(16px + env(safe-area-inset-bottom))}
 .az-anchor{scroll-margin-top:64px}
-.az-doing{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:16px}
-.az-doing::before{content:"";flex:none;box-sizing:border-box;width:18px;height:18px;border:2.5px solid var(--line);border-top-color:var(--link);border-radius:50%;animation:az-turn .9s linear infinite}
-@keyframes az-turn{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.az-doing::before{animation-duration:4s}}
+.az-doing{display:flex;align-items:center;gap:10px;min-height:38px;color:var(--ink);font-size:16px}
 .az-verdict-top b{display:block;font:800 44px/1 var(--title-font),sans-serif;letter-spacing:-.02em;margin-bottom:8px}
 .az-verdict-top p{margin:0 auto;max-width:38em;text-wrap:balance;font-size:19px;line-height:1.35;font-weight:500}
 .az-verdict{display:flex;flex-direction:column;margin-bottom:14px}.az-verdict-top{order:2;padding:16px 18px;text-align:center}
@@ -279,7 +297,7 @@ button[kind=tertiary]{color:var(--link)!important}
 .az-piles .az-card{display:block}.az-piles .az-card+.az-card{margin-top:-117%}.az-piles .az-card>button{aspect-ratio:488/680;background:var(--panel);border-radius:4.75%/3.5%;text-decoration:none}.az-piles .az-card>button>span{display:block;padding:6px 8px;font-size:13.5px;color:var(--ink)}
 .az-piles .az-qty{position:absolute;right:6%;top:1.2%;background:var(--accent);color:var(--on-accent);border-radius:6px;padding:1px 6px;font-size:13px;font-weight:700;pointer-events:none}
 .az-curve{display:flex;gap:6px;align-items:flex-end;max-width:420px}.az-curve div{flex:1;text-align:center;font-size:13.5px;line-height:1.25}.az-curve i{display:block;border-radius:3px 3px 0 0;background:var(--accent)}.az-curve span{color:var(--muted)}
-.az-empty{padding:12vh 0 0;text-align:center;font-size:17px;line-height:1.45;color:var(--muted)}.az-empty b{display:block;font:700 30px/1.15 var(--title-font),sans-serif;color:var(--ink);margin-bottom:8px}
+.az-empty{padding:12vh 0 0;text-align:center;font-size:17px;line-height:1.45;color:var(--muted)}.az-empty .az-mascot{--s:84px;display:block;margin:0 auto 4px}.az-empty b{display:block;font:700 30px/1.15 var(--title-font),sans-serif;color:var(--ink);margin-bottom:8px}
 .st-key-az-alterna{display:none}
 @media(min-width:900px){.az-piles{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}.az-head h1{font-size:32px}}
 @media(max-width:899px){.st-key-az-alterna{display:flex}}
@@ -322,7 +340,7 @@ def colors_css(skin_id: str, mode: str) -> str:
     rules = [
         f'@import url("https://fonts.googleapis.com/css2?family={skin.font_url}&display=swap");',
         f":root{{{root}--font:{skin.font};--title-font:{skin.title_font};"
-        f"--mark:{_MARK};--arches:{_ARCHES}}}",
+        f"--mark:{_MARK};--mascot:{_MASCOT_BODY};--arches:{_ARCHES}}}",
     ]
     if mode == AUTO:
         rules.append(
@@ -333,7 +351,7 @@ def colors_css(skin_id: str, mode: str) -> str:
 
 def css(skin_id: str, mode: str) -> str:
     """Folha de estilo completa de um visual para as telas do app."""
-    return "\n".join([colors_css(skin_id, mode), _BASE_CSS, SKINS[skin_id].css])
+    return "\n".join([colors_css(skin_id, mode), _BASE_CSS, MASCOT_CSS, SKINS[skin_id].css])
 
 
 def resolve(skin_id: str | None, modes: dict | None) -> tuple[str, str]:
