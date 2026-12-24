@@ -41,14 +41,21 @@ def _mask(width: int, height: int, body: str, origin: str = "0 0") -> str:
     return f'url("data:image/svg+xml,{quote(svg)}")'
 
 
-# O símbolo da guilda em traço mínimo: triângulo aberto por um círculo, com um anel
-# no centro. `ui/icon.png`, o ícone da aba, é o mesmo desenho em branco sobre azul.
+# O símbolo da guilda em traço mínimo: triângulo aberto por um círculo, com um olho
+# (anel e pupila) no centro. `ui/icon.png`, o ícone da aba, da bandeja e do atalho, é
+# o mesmo desenho em branco sobre azul.
 _MARK_CORNERS = (
     "<path fill='#000' stroke='none' d='M32.0 2.0L43.5 21.7A19.2 19.2 0 0 0 20.5 21.7Z"
     "M62.5 54.8L39.7 54.8A19.2 19.2 0 0 0 51.0 35.0Z"
     "M1.5 54.8L12.9 35.0A19.2 19.2 0 0 0 24.3 54.8Z'/>"
 )
-_MARK = _mask(64, 57, _MARK_CORNERS + "<circle cx='32' cy='37.2' r='11.5' stroke-width='5'/>")
+_MARK = _mask(
+    64,
+    57,
+    _MARK_CORNERS
+    + "<circle cx='32' cy='37.2' r='11.5' stroke-width='5'/>"
+    + "<circle cx='32' cy='37.2' r='4' fill='#000' stroke='none'/>",
+)
 
 # O mascote é o mesmo símbolo com vida: as três pontas giram em volta do anel, que é o
 # olho. Aqui só as pontas, num quadrado centrado no anel, onde cabe a volta inteira.
@@ -59,7 +66,7 @@ _MASCOT_BODY = _mask(72, 72, _MARK_CORNERS, origin="-4 1.2")
 MASCOT_CSS = """
 :is(.az-mascot,[data-testid=stSpinnerIcon]){--s:34px;position:relative;display:inline-block;flex:none;box-sizing:border-box;width:var(--s)!important;height:var(--s)!important;margin:0 0 calc(var(--s)*-.22);padding:0;border:0!important;border-radius:0!important;background:none!important;color:var(--link);animation:none!important}
 :is(.az-mascot,[data-testid=stSpinnerIcon])::before{content:"";position:absolute;inset:0;background:currentColor;-webkit-mask:var(--mascot) center/contain no-repeat;mask:var(--mascot) center/contain no-repeat}
-:is(.az-mascot,[data-testid=stSpinnerIcon])::after{content:"";position:absolute;inset:30.56%;box-sizing:border-box;border:calc(var(--s)*.0694) solid;border-radius:50%;background:radial-gradient(closest-side,currentColor 86%,transparent) 50% 50%/46% 46% no-repeat;animation:az-blink 4.6s infinite}
+:is(.az-mascot,[data-testid=stSpinnerIcon])::after{content:"";position:absolute;inset:30.56%;box-sizing:border-box;border:calc(var(--s)*.0694) solid;border-radius:50%;background:radial-gradient(closest-side,currentColor calc(100% - .75px),transparent) 50% 50%/44.4% 44.4% no-repeat;animation:az-blink 4.6s infinite}
 :is(.az-mascot.spins,[data-testid=stSpinnerIcon])::before{animation:az-spin 2.7s linear infinite}
 :is(.az-mascot.spins,[data-testid=stSpinnerIcon])::after{animation-duration:2.9s}
 span:has(>[data-testid=stSpinnerIcon]){width:auto;height:auto}button [data-testid=stSpinnerIcon]{--s:24px}
