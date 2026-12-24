@@ -61,8 +61,8 @@ conferir na hora, rode `python scripts/setup_rules.py`.
 ## No Windows, sem terminal
 
 O atalho **Azorius** da Área de Trabalho abre o app no navegador e deixa um ícone na bandeja, ao lado do
-relógio. O Windows 11 costuma esconder ícones novos atrás da seta **^**; arraste-o para a barra se quiser
-vê-lo sempre.
+relógio. O Windows costuma esconder ícones novos atrás da seta **^**; arraste-o para a barra se quiser vê-lo
+sempre.
 
 - **Clique no ícone:** abre o app no navegador. Fechar a aba do navegador não fecha o Azorius, e o acesso externo continua no ar.
 - **Ver registro de erros** (botão direito): o que antes aparecia no terminal, em `data/logs/azorius.log`. O da vez anterior fica ao lado, em `azorius-anterior.log`.
