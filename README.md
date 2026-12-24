@@ -4,7 +4,9 @@
 
 # Azorius
 
-**Juiz e deckbuilder de Magic: The Gathering, em português**
+**Juiz e deckbuilder de Magic: The Gathering, em português e em inglês**
+
+**Português** · [English](README.en.md)
 
 </div>
 
@@ -16,6 +18,7 @@ decks de Commander. Ele roda no seu computador, com a sua chave do Gemini, da Op
 - **👥 Juiz de mesa:** um chat único para a mesa toda, aberto no celular com um código de 4 letras.
 - **🎙️ Voz:** dite a pergunta e ouça a resposta.
 - **🔗 Acesso externo:** o app inteiro no celular, por um link do Tailscale com login e senha.
+- **🌐 Idioma:** telas e respostas em português ou em inglês, à escolha de cada pessoa.
 
 ## Começar
 
@@ -147,6 +150,16 @@ As conversas do Juiz e dos Decks ficam salvas no seu computador, em `data/conver
 menu ☰ no canto. A lista vai por data, com a atual em destaque; o botão ⋯ renomeia ou apaga, e a busca aparece
 quando há mais de 8 conversas.
 
+## Idioma
+
+Em **Ajustes → Idioma / Language**, escolha **Português** ou **English**. O padrão é português.
+
+- **O que muda:** as telas, o menu da bandeja e as respostas do Juiz e dos Decks. O botão **Ouvir** usa a voz do idioma em que a resposta foi escrita, e o ditado espera a fala no idioma escolhido.
+- **Conversas salvas:** ficam no idioma em que foram escritas. Só a moldura da tela muda.
+- **Convidados e tela de entrada:** cada aparelho escolhe o seu, pelo link **English** / **Português** na entrada ou no alto da sala, sem mudar o do administrador nem o dos outros. Na sala, o juiz responde no idioma de quem perguntou.
+- **O que não muda:** os preços continuam em R$, e nomes de cartas e o texto das regras continuam em inglês, como são oficialmente.
+- **Medição:** o juiz foi medido só em português. Em inglês ele usa as mesmas instruções, com um pedido para responder em inglês, e ainda não foi medido.
+
 ## Voz
 
 Vale no Juiz, nos Decks e na sala do juiz de mesa, também para convidados.
@@ -224,7 +237,7 @@ python scripts/evaluate_judge.py              # todas as perguntas
 python scripts/evaluate_judge.py --so-busca   # só a busca das regras
 ```
 
-A medição gasta créditos: são duas chamadas de LLM por pergunta, ou uma com `--so-busca`. O script mostra
+A medição roda sempre em português. Ela gasta créditos: são duas chamadas de LLM por pergunta, ou uma com `--so-busca`. O script mostra
 quantas vezes a regra certa foi encontrada, a resposta estava certa e o juiz citou regra que não recebeu.
 Os detalhes ficam em `data/evals/`. Perguntas cuja regra mudou no documento oficial saem da conta e são listadas.
 
@@ -275,9 +288,11 @@ respostas está em `RESPONSE_STYLE`, no `services/llm_engine.py`. O que falta fa
   - `startup.py` — liga e desliga a abertura junto com o Windows.
   - `public_link.py` / `funnel.py` — abrem e fecham o link do Tailscale junto com o app.
   - `access.py` — separa quem está no próprio PC de quem chega pelo link.
+  - `i18n.py` / `i18n_en.py` — idioma de cada visitante e as traduções para o inglês; os textos nascem em português no código, dentro de `t()`.
 - `ui/` — telas, sem lógica de negócio:
   - `gate.py` — portão que roda antes do Streamlit: tela de entrada, senha e código da sala.
   - `visitors.py` — quem está usando cada aba: dono, convidado ou ninguém.
+  - `language.py` — idioma da aba aberta e o link para trocar.
   - `app_page.py` — Juiz, Decks e Ajustes; `access_panel.py` — ajustes do acesso externo.
   - `table_panel.py` / `table_room.py` — painel da mesa e o chat comum.
   - `skins.py` / `blocks.py` — cores, fontes, logo e ornamentos dos três visuais e os blocos de tela.

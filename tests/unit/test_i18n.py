@@ -150,8 +150,8 @@ def test_portuguese_judge_prompt_is_the_measured_one():
 
 def test_english_prompts_ask_for_english(english):
     judge = llm_engine.judge_system_prompt()
-    assert "Planeswalker, " in judge and '"it depends"' in judge
-    assert "Planinauta, " not in judge
+    assert '"Planeswalker, "' in judge and '"it depends"' in judge
+    assert '"Planinauta, "' not in judge and '"Planeswalker, "' not in llm_engine.SYSTEM_PROMPT
     assert llm_engine.deckbuilder_system_prompt() != llm_engine.DECKBUILDER_SYSTEM_PROMPT
     assert llm_engine.deckbuilder_system_prompt(PT) == llm_engine.DECKBUILDER_SYSTEM_PROMPT
     assert "English" in llm_engine._language_reminder()
@@ -216,3 +216,30 @@ def test_owner_changes_language_in_settings(isolated_data_dir, monkeypatch):
     again = AppTest.from_file(str(ROOT / "ui" / "app_page.py"), default_timeout=60).run()
     assert again.segmented_control(key="ui_language").value == EN
     assert any(b.label == "Apply" for b in again.button)
+
+
+# --- bandeja ----------------------------------------------------------------------
+
+
+def test_tray_menu_follows_the_language_saved_in_settings(isolated_data_dir, monkeypatch):
+    # Nesta ordem: test_tray escolhe o pystray de mentira antes de a bandeja carregar.
+    from .test_tray import FakeServer, make, tray
+
+    monkeypatch.setattr(tray, "LANGUAGE_CHECK_SECONDS", 0.01)
+    subject = make(FakeServer(), browse=False)
+    redrawn = []
+    subject._icon.update_menu = lambda: redrawn.append(i18n.saved())
+    subject._begin(subject._icon)
+    assert [item.text for item in subject._menu().items][0] == "Abrir o Azorius"
+
+    save_language(EN)
+    for _ in range(500):
+        if redrawn:
+            break
+        subject._gone.wait(0.01)
+    assert redrawn == [EN]
+    assert [item.text for item in subject._menu().items] == [
+        "Open Azorius", "Restart the server", "View error log", "- - - -",
+        "Start with Windows", "- - - -", "Close Azorius",
+    ]
+    subject._gone.set()
