@@ -17,6 +17,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from .config import RULES_FILE
+from .i18n import t
 
 RULES_PAGE_URL = "https://magic.wizards.com/en/rules"
 
@@ -50,7 +51,9 @@ def find_rules_txt_url() -> str:
         response = requests.get(RULES_PAGE_URL, headers=HEADERS, timeout=30)
         response.raise_for_status()
     except requests.RequestException as exc:
-        raise RulesDownloadError(f"Não foi possível acessar {RULES_PAGE_URL}: {exc}") from exc
+        raise RulesDownloadError(
+            t("Não foi possível acessar {url}: {error}", url=RULES_PAGE_URL, error=exc)
+        ) from exc
 
     soup = BeautifulSoup(response.text, "html.parser")
     for anchor in soup.find_all("a", href=True):
@@ -63,7 +66,7 @@ def find_rules_txt_url() -> str:
             return href
 
     raise RulesDownloadError(
-        "Nenhum link .txt das Comprehensive Rules encontrado na página oficial."
+        t("Nenhum link .txt das Comprehensive Rules encontrado na página oficial.")
     )
 
 
@@ -73,12 +76,14 @@ def download_rules(url: str, destination: Path) -> None:
         response = requests.get(url, headers=HEADERS, timeout=60)
         response.raise_for_status()
     except requests.RequestException as exc:
-        raise RulesDownloadError(f"Falha no download de {url}: {exc}") from exc
+        raise RulesDownloadError(
+            t("Falha no download de {url}: {error}", url=url, error=exc)
+        ) from exc
 
     text = response.content.decode("utf-8-sig", errors="replace")
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     if len(_RULE_LINE.findall(text)) < MIN_RULES:
-        raise RulesDownloadError(f"O arquivo em {url} não parece ser o das regras.")
+        raise RulesDownloadError(t("O arquivo em {url} não parece ser o das regras.", url=url))
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_suffix(".part")
     partial.write_text(text, encoding="utf-8")

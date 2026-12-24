@@ -11,21 +11,27 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from services.config import RULES_FILE
+from services.i18n import t
 from services.rules_setup import RulesDownloadError, effective_date, ensure_rules_file
 
 
 def main() -> int:
     try:
-        print("Conferindo a versão oficial das Comprehensive Rules em data/MagicCompRules.txt ...")
+        print(
+            t("Conferindo a versão oficial das Comprehensive Rules em data/MagicCompRules.txt ...")
+        )
         path = ensure_rules_file(RULES_FILE, force_check=True)
-        date = effective_date(path.read_text(encoding="utf-8")) or "data não encontrada"
-        print(f"OK: regras em {path} (em vigor desde: {date})")
+        date = effective_date(path.read_text(encoding="utf-8")) or t("data não encontrada")
+        print(t("OK: regras em {path} (em vigor desde: {date})", path=path, date=date))
         return 0
     except RulesDownloadError as exc:
-        print(f"ERRO: {exc}")
+        print(t("ERRO: {error}", error=exc))
         print(
-            "Baixe manualmente o .txt em https://magic.wizards.com/en/rules "
-            f"e salve como {RULES_FILE}"
+            t(
+                "Baixe manualmente o .txt em https://magic.wizards.com/en/rules "
+                "e salve como {path}",
+                path=RULES_FILE,
+            )
         )
         return 1
 

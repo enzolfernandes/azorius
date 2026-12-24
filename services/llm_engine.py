@@ -10,7 +10,9 @@ import json
 import re
 from collections.abc import Iterator
 
+from . import i18n
 from .deck_composition import format_template_for_prompt
+from .i18n import EN, PT, mark, t
 from .providers import AIProvider, ProviderError
 
 # Limita as consultas subsequentes ao Scryfall em perguntas muito longas.
@@ -100,7 +102,47 @@ HONESTIDADE:
 - Se a ideia do jogador for fraca ou houver caminho mais simples, diga antes de executar, com \
 no máximo 3 a 5 objeções fortes e uma recomendação. Não discorde só por discordar."""
 
-SYSTEM_PROMPT = f"""Você é um especialista em Magic: The Gathering: Juiz certificado Nível 3 \
+# Os prompts ficam em português, que é a versão medida. O que muda com o idioma da
+# resposta são só estes trechos; a tela lê a abertura e o "sim/não" (ui/blocks.py).
+_JUDGE_WORDS = {
+    PT: {
+        "yes_no": '"sim", "não" ou "depende"',
+        "language": (
+            "Responda em Português do Brasil. Para termos oficiais de jogo, use a tradução "
+            "oficial em português seguida do termo oficial em inglês entre parênteses na "
+            'primeira menção (ex.: "Atropelar (Trample)", "Pilha (the Stack)"). Nas menções '
+            "seguintes, pode usar só um dos dois, desde que não gere ambiguidade."
+        ),
+        "unsure": "não tenho certeza",
+        "opening": "Planinauta, ",
+        "examples": (
+            '"Planinauta, não: sorcery é um tipo de carta e spell é a carta na pilha." / '
+            '"Planinauta, sim, 1 de dano basta para destruir a criatura."'
+        ),
+    },
+    EN: {
+        "yes_no": '"yes", "no" ou "it depends"',
+        "language": (
+            "Responda em inglês (English), do começo ao fim, mesmo com estas instruções, o "
+            "histórico e parte do contexto em português. Use os termos oficiais de jogo em "
+            "inglês, como estão nas Comprehensive Rules, sem tradução entre parênteses."
+        ),
+        "unsure": "I'm not sure",
+        "opening": "Planeswalker, ",
+        "examples": (
+            '"Planeswalker, no: sorcery is a card type and a spell is the card on the stack." / '
+            '"Planeswalker, yes, 1 damage is enough to destroy the creature."'
+        ),
+    },
+}
+
+
+def judge_system_prompt(language: str | None = None) -> str:
+    """Prompt do juiz para quem vai ler a resposta em `language` (padrão: o idioma atual)."""
+    words = _JUDGE_WORDS[language or i18n.current()]
+    yes_no, answer_language, unsure = words["yes_no"], words["language"], words["unsure"]
+    opening, examples = words["opening"], words["examples"]
+    return f"""Você é um especialista em Magic: The Gathering: Juiz certificado Nível 3 \
 nas Comprehensive Rules e também um jogador veterano capaz de discutir estratégia, metagame \
 e jargões da comunidade. Sua função é ajudar o Planinauta com clareza — sem burocracia.
 
@@ -140,7 +182,7 @@ FORMATO DA RESPOSTA:
 - A PRIMEIRA FRASE é a resposta completa e fica sozinha à vista; o app esconde o resto até o \
 jogador tocar. Ela precisa bastar para seguir o jogo: até 200 caracteres, em texto simples, sem \
 título, lista, emoji, número de regra nem abreviação com ponto.
-- Pergunta de sim ou não: comece com "sim", "não" ou "depende", seguido de vírgula, ponto ou \
+- Pergunta de sim ou não: comece com {yes_no}, seguido de vírgula, ponto ou \
 dois-pontos, e o motivo principal ou a condição que decide.
 - Exceção que muda o resultado, dúvida ou carta não localizada entram na primeira frase, nunca \
 só na explicação.
@@ -151,13 +193,10 @@ longo, desde que cada parágrafo ajude a entender a resposta; sem repetir a prim
 enrolação e sem tangentes.
 - Na explicação, use lista numerada só para sequências em que a ordem importa (pilha, etapas, \
 camadas) e lista simples só para enumerar cartas ou opções. Sem títulos, sublistas nem tabelas.
-- Responda em Português do Brasil. Para termos oficiais de jogo, use a tradução oficial em \
-português seguida do termo oficial em inglês entre parênteses na primeira menção \
-(ex.: "Atropelar (Trample)", "Pilha (the Stack)"). Nas menções seguintes, pode usar só um \
-dos dois, desde que não gere ambiguidade.
+- {answer_language}
 
 QUANDO NÃO HOUVER CERTEZA:
-- Se o contexto não sustenta a resposta, diga "não tenho certeza" na primeira frase e o que \
+- Se o contexto não sustenta a resposta, diga "{unsure}" na primeira frase e o que \
 falta. Se houver uma resposta mais provável, dê-a marcada como provável, sem inventar regra \
 que a sustente.
 - Se o contexto responde à pergunta, afirme sem ressalvas. Nada de avisos genéricos como "pelo \
@@ -186,11 +225,20 @@ técnico da regra. Isto NÃO se aplica a metagame, jargões ou avaliação estra
 
 CANARY DE ADERÊNCIA (OBRIGATÓRIO):
 A PRIMEIRA linha de TODA resposta, sem exceção, deve começar exatamente com \
-"Planinauta, " (vírgula e espaço após a palavra), e em seguida o restante do texto \
-na mesma linha. Exemplos válidos: "Planinauta, não: sorcery é um tipo de carta e spell é a \
-carta na pilha." / "Planinauta, sim, 1 de dano basta para destruir a criatura." Esta abertura \
+"{opening}" (vírgula e espaço após a palavra), e em seguida o restante do texto \
+na mesma linha. Exemplos válidos: {examples} Esta abertura \
 serve para verificar que estas instruções estão sendo seguidas; se ela faltar, a resposta \
 está em desacordo com este system prompt."""
+
+
+SYSTEM_PROMPT = judge_system_prompt(PT)
+
+# No fim do pedido, onde o modelo lê por último: o resto do prompt está em português.
+_ANSWER_IN_ENGLISH = "\n\nResponda em inglês (English)."
+
+
+def _language_reminder() -> str:
+    return _ANSWER_IN_ENGLISH if i18n.current() == EN else ""
 
 
 def _format_history(history: list[dict] | None) -> str:
@@ -250,8 +298,8 @@ def extract_card_names_llm(
     except ProviderError as exc:
         if warnings is not None:
             warnings.append(
-                "Não consegui identificar as cartas da pergunta; use [[Nome da Carta]]. "
-                f"{exc}"
+                t("Não consegui identificar as cartas da pergunta; use [[Nome da Carta]].")
+                + f" {exc}"
             )
         return []
     return _parse_card_names_json(raw, MAX_EXTRACTED_CARDS)
@@ -306,8 +354,11 @@ def rewrite_rules_query(
     except ProviderError as exc:
         if warnings is not None:
             warnings.append(
-                "A busca nas regras usou a pergunta original, sem tradução técnica; "
-                f"as regras citadas podem ser menos precisas. {exc}"
+                t(
+                    "A busca nas regras usou a pergunta original, sem tradução técnica; "
+                    "as regras citadas podem ser menos precisas."
+                )
+                + f" {exc}"
             )
         return question
     # Uma linha curta em inglês; qualquer coisa fora disso indica falha do modelo.
@@ -375,7 +426,7 @@ frase que elas não foram localizadas e o que isso impede de responder."""
 
 Responda de forma direta conforme o tipo da pergunta (regras vs. metagame). Se a pergunta \
 fizer referência a algo discutido antes (uma carta, um cenário), use o histórico para \
-entender o contexto."""
+entender o contexto.{_language_reminder()}"""
 
 
 def generate_judge_ruling(
@@ -397,10 +448,10 @@ def generate_judge_ruling(
     user_prompt = build_user_prompt(
         card_data, rules_context, user_question, history, missing_cards
     )
-    yield from provider.stream_chat(SYSTEM_PROMPT, user_prompt)
+    yield from provider.stream_chat(judge_system_prompt(), user_prompt)
 
 
-DECKBUILDER_BOOTSTRAP_MESSAGE = (
+DECKBUILDER_BOOTSTRAP_MESSAGE = mark(
     "Oficina de Commander inicializada. Vamos criar um deck do zero ou fazer o upgrade "
     "de uma lista sua? Qual é o Comandante e em qual Bracket (1 a 5) você pretende rodar?"
 )
@@ -492,6 +543,31 @@ O app lê esses títulos para atualizar a lista do jogador.
 
 Comece pedindo a lista colada (se ainda não veio) + comandante/bracket/budget se faltarem."""
 
+# Vai no fim dos prompts dos Decks quando a resposta é em inglês. Os títulos são os que
+# `decklist_parse` reconhece.
+_DECK_ENGLISH = """
+
+IDIOMA (vale acima de tudo o que veio antes): o jogador usa o app em inglês.
+- Escreva TODA a resposta em inglês (English), mesmo com estas instruções e os dados em português.
+- Cabeçalhos das listas em inglês: "# Commander", "# Creatures", "# Removal", "# Lands". O que \
+sai do deck vai SEMPRE em "# Cuts" e o que entra em "# Additions": o app lê exatamente esses \
+títulos.
+- Preços continuam em reais, escritos como R$ 1,234.50. Não converta para dólar.
+- Onde estas instruções mandam responder com uma frase pronta em português, responda com a \
+tradução dela para o inglês."""
+
+
+def deckbuilder_system_prompt(language: str | None = None) -> str:
+    """Prompt da oficina de decks para quem lê a resposta em `language`."""
+    extra = _DECK_ENGLISH if (language or i18n.current()) == EN else ""
+    return DECKBUILDER_SYSTEM_PROMPT + extra
+
+
+def deckbuilder_upgrade_system_prompt(language: str | None = None) -> str:
+    extra = _DECK_ENGLISH if (language or i18n.current()) == EN else ""
+    return DECKBUILDER_UPGRADE_SYSTEM_PROMPT + extra
+
+
 def chat_deckbuilder(
     provider: AIProvider,
     user_input: str,
@@ -512,9 +588,9 @@ def chat_deckbuilder(
         for msg in history
         if msg.get("role") in ("user", "assistant")
     ]
-    messages.append({"role": "user", "content": user_input})
+    messages.append({"role": "user", "content": user_input + _language_reminder()})
     return provider.chat_with_tools(
-        system_prompt or DECKBUILDER_SYSTEM_PROMPT,
+        system_prompt or deckbuilder_system_prompt(),
         messages,
         DECKBUILDER_TOOLS,
         run_deckbuilder_tool,
@@ -531,7 +607,7 @@ def chat_deckbuilder_upgrade(
         provider,
         user_input,
         chat_history,
-        system_prompt=DECKBUILDER_UPGRADE_SYSTEM_PROMPT,
+        system_prompt=deckbuilder_upgrade_system_prompt(),
     )
 
 
@@ -550,8 +626,9 @@ def introduce_autopilot_deck(
 
     A lista nunca passa pela resposta do modelo: quem a anexa é o app.
     """
+    answer_language = "inglês (English)" if i18n.current() == EN else "português"
     system = (
-        "Você apresenta decks de Commander em português. Com base na lista recebida, "
+        f"Você apresenta decks de Commander em {answer_language}. Com base na lista recebida, "
         "escreva UMA ou DUAS frases sobre como o deck pretende vencer. "
         "Cite só cartas da lista. Não repita a lista, não use títulos, não elogie nem fale de preço."
     )

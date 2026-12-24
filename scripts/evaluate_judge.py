@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Garante import de `services` ao rodar como script.
 sys.path.insert(0, str(ROOT))
 
+from services import i18n
 from services.config import CHROMA_DIR, DATA_DIR, RULES_FILE, ConfigError, load_settings
 from services.judge_eval import (
     Outcome,
@@ -35,6 +36,8 @@ def main() -> int:
     parser.add_argument("--limite", type=int, help="usa só as primeiras N perguntas")
     parser.add_argument("--so-busca", action="store_true", help="mede só a busca das regras")
     args = parser.parse_args()
+    # As perguntas e o gabarito estão em português; a medição vale para esse prompt.
+    i18n.use(i18n.PT)
 
     questions = json.loads((ROOT / "evals/judge_questions.json").read_text(encoding="utf-8"))
     questions = questions[: args.limite]

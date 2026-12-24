@@ -9,7 +9,7 @@ from collections.abc import Mapping
 
 import streamlit as st
 
-from services import access
+from services import access, i18n
 from services.config import DATA_DIR
 from services.owner_login import OwnerLogin
 from services.public_link import PublicLink
@@ -17,6 +17,9 @@ from services.table_room import Room
 
 OWNER, GUEST = "owner", "guest"
 OWNER_COOKIE, GUEST_COOKIE = "azorius_dono", "azorius_convidado"
+LANGUAGE_COOKIE = "azorius_idioma"
+# Atendido pelo portão (ui/gate.py): grava a escolha e volta para o app.
+LANGUAGE_PATH = "/idioma"
 
 LOGIN = OwnerLogin(DATA_DIR / "access.json")
 LINK = PublicLink()
@@ -31,6 +34,17 @@ def role_of(ip: str | None, headers: Mapping[str, str], cookies: Mapping[str, st
     if ROOM is not None and ROOM.knows(cookies.get(GUEST_COOKIE, "")):
         return GUEST
     return None
+
+
+def language_of(role: str | None, cookies: Mapping[str, str]) -> str:
+    """O dono usa o idioma salvo nos Ajustes; os demais, o que escolheram na entrada."""
+    if role == OWNER:
+        return i18n.saved()
+    return i18n.valid(cookies.get(LANGUAGE_COOKIE)) or i18n.saved()
+
+
+def current_language() -> str:
+    return language_of(current_role(), st.context.cookies)
 
 
 def current_role() -> str | None:

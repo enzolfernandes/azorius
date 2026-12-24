@@ -15,8 +15,9 @@ from collections.abc import Iterable
 
 import numpy as np
 
-from services import groq_speech
+from services import groq_speech, i18n
 from services.config import DICTATION_DIR
+from services.i18n import mark, t
 
 SAMPLE_RATE = 16_000
 # Cabe no server.maxUploadSize de .streamlit/config.toml (32 KB por segundo).
@@ -39,7 +40,7 @@ _COMMON_CARDS = (
     "Rhystic Study", "Cyclonic Rift", "Swords to Plowshares", "Counterspell", "Command Tower",
     "Arcane Signet", "Sol Ring",
 )
-_GAME_TERMS = (
+_GAME_TERMS = mark(
     "O jogador fala português: bloqueei, ataquei, tomo dano, conjurar mágica, pilha, gatilho, "
     "exilar, sacrificar, comandante, planinauta, token indestrutível, fichas, trample, atropelar, "
     "deathtouch, toque mortífero, vínculo com a vida."
@@ -75,22 +76,26 @@ def _samples(recording: bytes) -> np.ndarray:
     try:
         with wave.open(io.BytesIO(recording)) as wav:
             if wav.getsampwidth() != 2 or wav.getframerate() != SAMPLE_RATE:
-                raise DictationError("Formato de gravação não reconhecido.")
+                raise DictationError(t("Formato de gravação não reconhecido."))
             if wav.getnframes() > MAX_SECONDS * SAMPLE_RATE:
-                raise DictationError(f"Gravação longa demais. O limite é {MAX_SECONDS} segundos.")
+                raise DictationError(
+                    t("Gravação longa demais. O limite é {seconds} segundos.", seconds=MAX_SECONDS)
+                )
             channels = wav.getnchannels()
             data = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
     except (wave.Error, EOFError, ValueError) as exc:
-        raise DictationError("Formato de gravação não reconhecido.") from exc
+        raise DictationError(t("Formato de gravação não reconhecido.")) from exc
     return data.reshape(-1, channels).mean(axis=1).astype(np.float32) / 32768
 
 
 def _context(card_names: Iterable[str]) -> str:
     recent = list(dict.fromkeys(card_names))[:MAX_CONTEXT_CARDS]
-    ending = f"{_GAME_TERMS} Cartas em jogo: {', '.join(recent)}." if recent else _GAME_TERMS
+    ending = t(_GAME_TERMS)
+    if recent:
+        ending += " " + t("Cartas em jogo: {names}.", names=", ".join(recent))
     for first in range(len(_COMMON_CARDS)):
         common = ", ".join(_COMMON_CARDS[first:])
-        text = f"Magic: The Gathering, com cartas como {common}. {ending}"
+        text = t("Magic: The Gathering, com cartas como {common}.", common=common) + f" {ending}"
         if len(text) <= MAX_CONTEXT_CHARS:
             return text
     return ending[-MAX_CONTEXT_CHARS:]
@@ -132,13 +137,13 @@ def warm_up() -> None:
 def _transcribe_here(samples: np.ndarray, context: str) -> str:
     with _lock:
         segments, _ = _load_model().transcribe(
-            samples, language="pt", vad_filter=True, initial_prompt=context
+            samples, language=i18n.current(), vad_filter=True, initial_prompt=context
         )
         return "".join(segment.text for segment in segments).strip()
 
 
 def transcribe(recording: bytes, card_names: Iterable[str] = ()) -> str:
-    """Texto falado em português. `card_names`: cartas já citadas na conversa."""
+    """Texto falado no idioma de quem dita. `card_names`: cartas já citadas na conversa."""
     samples = _samples(recording)
     context = _context(card_names)
     try:
@@ -151,8 +156,8 @@ def transcribe(recording: bytes, card_names: Iterable[str] = ()) -> str:
             text = _transcribe_here(samples, context)
     except Exception as exc:  # download, memória ou biblioteca nativa
         raise DictationError(
-            "O ditado não funcionou no computador do Azorius. Digite a mensagem."
+            t("O ditado não funcionou no computador do Azorius. Digite a mensagem.")
         ) from exc
     if not text:
-        raise DictationError("Não ouvi nenhuma fala na gravação.")
+        raise DictationError(t("Não ouvi nenhuma fala na gravação."))
     return text

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .i18n import mark
+
 # Pacotes medidos no template (99 cartas + comandante fora da lista).
 PACKAGE_RANGES: dict[str, tuple[int, int]] = {
     "lands": (35, 38),
@@ -17,13 +19,14 @@ PACKAGE_RANGES: dict[str, tuple[int, int]] = {
     "synergy": (25, 30),
 }
 
+# Em português; quem mostra na tela chama `t()`. Nos prompts vão como estão.
 PACKAGE_LABELS_PT: dict[str, str] = {
-    "lands": "Terrenos",
-    "ramp": "Aceleração de Mana (Ramp)",
-    "draw": "Compra de Cartas (Card Draw)",
-    "removal": "Remoções Pontuais",
-    "board_wipe": "Limpezas de Mesa (Board Wipes)",
-    "synergy": "Cartas de Sinergia/Tema Principal",
+    "lands": mark("Terrenos"),
+    "ramp": mark("Aceleração de Mana (Ramp)"),
+    "draw": mark("Compra de Cartas (Card Draw)"),
+    "removal": mark("Remoções Pontuais"),
+    "board_wipe": mark("Limpezas de Mesa (Board Wipes)"),
+    "synergy": mark("Cartas de Sinergia/Tema Principal"),
 }
 
 PACKAGE_HINTS_PT: dict[str, str] = {

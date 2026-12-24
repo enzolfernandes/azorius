@@ -17,17 +17,19 @@ from datetime import date
 from itertools import groupby
 
 from .card_preview import WEB_LINK
+from .i18n import mark, t
 from .llm_engine import (
-    SYSTEM_PROMPT,
     _format_history,
     build_user_prompt,
     generate_judge_ruling,
+    judge_system_prompt,
 )
 from .providers import MAX_WEB_SEARCHES, AIProvider, ProviderError
 from .scryfall_api import SECRET_LAIR, fetch_set_cards, list_sets
 
 MAX_SETS = 3
-SOURCES_HEADER = "Fontes da web:"
+# Título do bloco de fontes; a resposta salva pode trazê-lo em qualquer idioma (`every`).
+SOURCES_HEADER = mark("Fontes da web:")
 
 ROUTER_PROMPT = """Você decide se a PERGUNTA ATUAL de um jogador de Magic: The Gathering precisa de \
 informação que não está nas regras. Não responda a pergunta.
@@ -106,14 +108,18 @@ def plan_research(
     try:
         search, codes = _parse_route(provider.quick_chat(ROUTER_PROMPT, content))
     except ProviderError as exc:
-        notes.append(f"Não consegui ver se a pergunta pedia pesquisa; respondi sem ela. {exc}")
+        notes.append(
+            t("Não consegui ver se a pergunta pedia pesquisa; respondi sem ela.") + f" {exc}"
+        )
         return Research()
 
     sections = []
     for code in [c for c in codes if c in sets][:MAX_SETS]:
         found = fetch_set_cards(code)
         if found is None:
-            notes.append(f"Não consegui buscar a lista de cartas de {sets[code]['name']}.")
+            notes.append(
+                t("Não consegui buscar a lista de cartas de {name}.", name=sets[code]["name"])
+            )
             continue
         sections.append(_format_set(sets[code], *found))
     return Research(needed=search or bool(codes), catalog="\n\n".join(sections))
@@ -163,7 +169,7 @@ def _format_sources(sources: list[dict]) -> str:
         line = f"- [{label}]({url})"
         if WEB_LINK.fullmatch(line[2:]):
             lines.append(line)
-    return "\n".join([f"\n\n{SOURCES_HEADER}", *lines]) if lines else ""
+    return "\n".join([f"\n\n{t(SOURCES_HEADER)}", *lines]) if lines else ""
 
 
 def stream_answer(
@@ -184,7 +190,7 @@ def stream_answer(
 
     def system(web: str) -> str:
         rules_text = RESEARCH_RULES.format(today=date.today().strftime("%d/%m/%Y"), web=web)
-        return f"{SYSTEM_PROMPT}\n\n{rules_text}"
+        return f"{judge_system_prompt()}\n\n{rules_text}"
 
     prompt = build_user_prompt(cards, rules, question, history, missing)
     if research.catalog:
@@ -204,7 +210,7 @@ def stream_answer(
         if started:
             raise
         if warnings is not None:
-            warnings.append(f"A pesquisa na web falhou; respondi sem ela. {exc}")
+            warnings.append(t("A pesquisa na web falhou; respondi sem ela.") + f" {exc}")
         yield from provider.stream_chat(system(WEB_OFF), prompt)
         return
     yield _format_sources(sources)

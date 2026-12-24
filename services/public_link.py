@@ -13,6 +13,7 @@ import threading
 from dataclasses import dataclass, replace
 
 from .config import PROJECT_ROOT
+from .i18n import t
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,7 @@ class PublicLink:
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
             except OSError as exc:
-                self._state = LinkState(problem=f"O link não abriu: {exc}")
+                self._state = LinkState(problem=t("O link não abriu: {error}", error=exc))
                 return
             self._process = process
             self._state = LinkState(on=True)
@@ -93,4 +94,4 @@ class PublicLink:
             elif event == "link_error":
                 self._state = LinkState(on=True, problem=value)
             elif event == "exit":
-                self._state = LinkState(problem=self._state.problem or "O link público caiu.")
+                self._state = LinkState(problem=self._state.problem or t("O link público caiu."))

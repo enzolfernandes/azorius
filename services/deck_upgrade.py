@@ -18,7 +18,8 @@ from services.deck_composition import (
     gaps_from_counts,
 )
 from services.deck_engine import price_source
-from services.decklist_parse import parse_pasted_decklist
+from services.decklist_parse import CUTS_SECTION, ENTRIES_SECTION, parse_pasted_decklist
+from services.i18n import t
 from services.ligamagic_prices import fetch_ligamagic_brl
 from services.prices import resolve_brl_price
 from services.scryfall_api import (
@@ -183,8 +184,8 @@ def build_upgrade_brief(
         "1. Foque em upgrades por pacote com déficit; sugira cortes e entradas.\n"
         "2. Orçamento só em R$. Use tools de preço; sem preço → "
         "não invente e não mencione dólar.\n"
-        "3. Saída no formato Nx Nome: o que sai vai em `# Cortes` e o que entra "
-        "em `# Entradas`.\n"
+        f"3. Saída no formato Nx Nome: o que sai vai em `# {t(CUTS_SECTION)}` e o que entra "
+        f"em `# {t(ENTRIES_SECTION)}`.\n"
         "4. Não invente cartas fora da identidade se o comandante estiver claro."
     )
     return "\n".join(lines), analysis

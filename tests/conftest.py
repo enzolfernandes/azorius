@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 
-from services import generation, prices
+from services import generation, i18n, prices
 from services.owner_login import OwnerLogin
 from services.public_link import PublicLink
 from ui import visitors
@@ -31,7 +31,14 @@ def no_groq(monkeypatch):
     """Nenhum teste manda áudio ao Groq, mesmo com a chave no .env."""
     monkeypatch.setenv("GROQ_API_KEY", "")
     monkeypatch.setattr("services.groq_speech._paused_until", 0.0)
-    monkeypatch.setattr("services.groq_speech._problem", "")
+    monkeypatch.setattr("services.groq_speech._problem", None)
+
+
+@pytest.fixture(autouse=True)
+def saved_language(monkeypatch, tmp_path):
+    """Idioma lido do mesmo arquivo de `isolated_data_dir`: sem ele, português."""
+    monkeypatch.setattr(i18n, "SETTINGS_FILE", tmp_path / "data" / "ui_settings.json")
+    monkeypatch.setattr(i18n, "_saved", None)
 
 
 @pytest.fixture

@@ -20,6 +20,9 @@ from .deck_selection import (
     select_deck,
 )
 from .deck_themes import Theme, commander_themes
+from .decklist_parse import COMMANDER_SECTION
+from . import i18n
+from .i18n import mark, t
 from .ligamagic_prices import fetch_ligamagic_brl
 from .prices import estimate_brl_from_usd, resolve_brl_price
 from .scryfall_api import (
@@ -43,11 +46,11 @@ MAX_MISSING_SPELLS = 5
 
 # Títulos fora do vocabulário de cortes, para a lista ser lida de volta inteira.
 _EXPORT_SECTIONS: tuple[tuple[str, str], ...] = (
-    (SYNERGY, "Sinergia"),
-    (RAMP, "Ramp"),
-    (DRAW, "Compra de cartas"),
-    (REMOVAL, "Remoções"),
-    (BOARD_WIPE, "Limpezas de mesa"),
+    (SYNERGY, mark("Sinergia")),
+    (RAMP, mark("Ramp")),
+    (DRAW, mark("Compra de cartas")),
+    (REMOVAL, mark("Remoções")),
+    (BOARD_WIPE, mark("Limpezas de mesa")),
 )
 
 _ROLE_SEARCHES = (
@@ -197,7 +200,7 @@ def fetch_candidate_pool(
     for query, limit in searches:
         cards = search_cards(query, max_cards=limit)
         if cards is None:
-            failed.append(query.removeprefix(legal).strip() or "cartas mais jogadas")
+            failed.append(query.removeprefix(legal).strip() or t("cartas mais jogadas"))
             continue
         for card in cards:
             pool.setdefault(card["name"].lower(), card)
@@ -234,21 +237,19 @@ def _warm_prices(cards: list[dict[str, Any]]) -> None:
 
 def format_selection(selection: Selection, commander_name: str) -> str:
     """Lista importável, com uma seção por função."""
-    blocks = [f"# Comandante\n1x {commander_name}"]
+    blocks = [f"# {t(COMMANDER_SECTION)}\n1x {commander_name}"]
     for role, title in _EXPORT_SECTIONS:
         names = sorted(c.name for c in selection.spells if c.role == role)
         if names:
-            blocks.append("\n".join([f"# {title}", *(f"1x {n}" for n in names)]))
+            blocks.append("\n".join([f"# {t(title)}", *(f"1x {n}" for n in names)]))
     lands = [f"1x {name}" for name in sorted(c.name for c in selection.lands)]
     lands += [f"{qty}x {name}" for name, qty in selection.basics.items()]
     if lands:
-        blocks.append("\n".join(["# Terrenos", *lands]))
+        blocks.append("\n".join([f"# {t('Terrenos')}", *lands]))
     return "\n\n".join(blocks) + "\n"
 
 
-def _brl(value: float) -> str:
-    text = f"{value:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
-    return f"R$ {text}"
+_brl = i18n.money
 
 
 def _notes(
@@ -260,45 +261,54 @@ def _notes(
     game_changers_known: bool,
     failed_searches: list[str],
 ) -> list[str]:
-    limit = "sem limite" if budget is None else f"limite de {_brl(budget)}"
+    limit = t("sem limite") if budget is None else t("limite de {budget}", budget=_brl(budget))
     notes = [
-        "Temas lidos do comandante: "
-        + (
-            ", ".join(theme.label for theme in themes)
-            if themes
-            else "nenhum reconhecido, então pesou só a popularidade em Commander"
-        )
-        + ".",
-        f"Total das 99 cartas: {_brl(selection.total)} ({limit}).",
+        t("Temas lidos do comandante: {themes}.", themes=", ".join(th.name for th in themes))
+        if themes
+        else t(
+            "Temas lidos do comandante: nenhum reconhecido, então pesou só a "
+            "popularidade em Commander."
+        ),
+        t("Total das 99 cartas: {total} ({limit}).", total=_brl(selection.total), limit=limit),
     ]
     estimated = sum(1 for c in selection.chosen if c.source == "estimated")
     if estimated:
         notes.append(
-            f"{estimated} preços são estimativas, "
-            "porque a LigaMagic não informou o valor real."
+            t(
+                "{count} preços são estimativas, porque a LigaMagic não informou o valor real.",
+                count=estimated,
+            )
         )
     unpriced = [c.name for c in selection.chosen if c.price is None]
     if unpriced:
-        notes.append("Sem preço, fora do total: " + ", ".join(unpriced) + ".")
+        notes.append(t("Sem preço, fora do total: {names}.", names=", ".join(unpriced)))
     if bracket <= 3:
         notes.append(
-            f"O bracket {bracket} não aceita combos infinitos de duas cartas, "
-            "e isso o app não confere."
+            t(
+                "O bracket {bracket} não aceita combos infinitos de duas cartas, "
+                "e isso o app não confere.",
+                bracket=bracket,
+            )
         )
     used = [c.name for c in selection.chosen if "game_changers" in c.flags]
     if used:
         notes.append("Game Changers: " + ", ".join(used) + ".")
     if not game_changers_known:
         notes.append(
-            "Não consegui baixar a lista de Game Changers; confira o bracket antes de jogar."
+            t("Não consegui baixar a lista de Game Changers; confira o bracket antes de jogar.")
         )
     if failed_searches:
         notes.append(
-            f"{len(failed_searches)} buscas no Scryfall falharam, "
-            "então a escolha saiu de um conjunto menor de cartas."
+            t(
+                "{count} buscas no Scryfall falharam, "
+                "então a escolha saiu de um conjunto menor de cartas.",
+                count=len(failed_searches),
+            )
         )
     if selection.missing_spells:
-        notes.append(f"Faltam {selection.missing_spells} cartas para completar as 99.")
+        notes.append(
+            t("Faltam {count} cartas para completar as 99.", count=selection.missing_spells)
+        )
     return notes
 
 
@@ -308,20 +318,23 @@ def build_autopilot_deck(
     """Gera as 99 cartas de um comandante. `max_budget_brl` None é sem limite."""
     name = (commander_name or "").strip()
     if not name:
-        return {"ok": False, "error": "Informe o nome do comandante."}
+        return {"ok": False, "error": t("Informe o nome do comandante.")}
     if bracket not in BRACKET_CURVES:
-        return {"ok": False, "error": "O bracket deve ser de 1 a 5."}
+        return {"ok": False, "error": t("O bracket deve ser de 1 a 5.")}
     budget = None if max_budget_brl is None else float(max_budget_brl)
     if budget is not None and budget < 0:
-        return {"ok": False, "error": "O orçamento não pode ser negativo."}
+        return {"ok": False, "error": t("O orçamento não pode ser negativo.")}
 
     commander = fetch_commander(name)
     if commander is None:
-        return {"ok": False, "error": f"Comandante não encontrado no Scryfall: {name}"}
+        return {
+            "ok": False,
+            "error": t("Comandante não encontrado no Scryfall: {name}", name=name),
+        }
     if is_valid_commander(commander["name"]) is False:
         return {
             "ok": False,
-            "error": f"{commander['name']} não pode ser comandante no formato.",
+            "error": t("{name} não pode ser comandante no formato.", name=commander["name"]),
         }
 
     themes = commander_themes(commander)
@@ -329,7 +342,7 @@ def build_autopilot_deck(
     if not pool:
         return {
             "ok": False,
-            "error": "O Scryfall não devolveu cartas. Tente de novo em alguns minutos.",
+            "error": t("O Scryfall não devolveu cartas. Tente de novo em alguns minutos."),
         }
     game_changers = fetch_game_changers()
     selection = select_deck(
@@ -351,17 +364,20 @@ def build_autopilot_deck(
     if selection.missing_spells > MAX_MISSING_SPELLS:
         return {
             "ok": False,
-            "error": (
-                f"Só achei cartas para parte do deck (faltam {selection.missing_spells}). "
-                "Tente de novo em alguns minutos."
+            "error": t(
+                "Só achei cartas para parte do deck (faltam {count}). "
+                "Tente de novo em alguns minutos.",
+                count=selection.missing_spells,
             ),
         }
     if selection.over_budget:
         return {
             "ok": False,
-            "error": (
-                f"Não cabe em {_brl(budget or 0.0)}: trocando tudo pelas opções mais "
-                f"baratas, a lista ainda fica em {_brl(selection.total)}."
+            "error": t(
+                "Não cabe em {budget}: trocando tudo pelas opções mais "
+                "baratas, a lista ainda fica em {total}.",
+                budget=_brl(budget or 0.0),
+                total=_brl(selection.total),
             ),
         }
     return {
@@ -369,7 +385,7 @@ def build_autopilot_deck(
         "commander": commander,
         "bracket": bracket,
         "max_budget_brl": budget,
-        "themes": [theme.label for theme in themes],
+        "themes": [theme.name for theme in themes],
         "selection": selection,
         "total_brl": selection.total,
         "export": format_selection(selection, commander["name"]),

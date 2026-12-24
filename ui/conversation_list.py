@@ -21,16 +21,18 @@ from services.conversations import (
     list_conversations,
     mentions,
     rename_conversation,
+    shown_title,
     unanswered,
 )
+from services.i18n import mark, t
 from services.table_history import conversation_of
 from ui import visitors
 
-RENAME, DELETE = "Renomear", "Apagar"
+RENAME, DELETE = mark("Renomear"), mark("Apagar")
 SEARCH_FROM = 8
 MAX_SHOWN = 50
 MAX_TITLE_CHARS = 80
-RUNNING_LABEL = "Gerando agora"
+RUNNING_LABEL = mark("Gerando agora")
 REFRESH_SECONDS = 3
 # De que aba é a conversa, quando a lista mistura abas.
 MODE_ICONS = {
@@ -39,10 +41,15 @@ MODE_ICONS = {
     MODE_TABLE: ":material/groups:",
 }
 
-MENU_BUTTON = (
-    '<button type="button" class="az-menu" aria-label="Conversas" title="Conversas"></button>'
-    '<div class="az-veil"></div>'
-)
+
+def menu_button() -> str:
+    label = t("Conversas")
+    return (
+        f'<button type="button" class="az-menu" aria-label="{label}" title="{label}"></button>'
+        '<div class="az-veil"></div>'
+    )
+
+
 # Um só ouvinte para a página toda, porque o Streamlit redesenha os botões.
 # Escolher ou começar uma conversa fecha a gaveta; renomear e apagar, não.
 SCRIPT = """<script>(()=>{
@@ -96,7 +103,7 @@ def _render_drawer(
     st.html(SCRIPT, unsafe_allow_javascript=True)
     with st.container(key="az-gaveta"):
         if can_start and st.button(
-            "Nova conversa", icon=":material/edit_square:", key="az-nova", width="stretch"
+            t("Nova conversa"), icon=":material/edit_square:", key="az-nova", width="stretch"
         ):
             close_current()
             st.rerun()
@@ -105,23 +112,23 @@ def _render_drawer(
         items = [c for c in items if mode in (None, c.mode) or c.id in busy]
         if len(items) > SEARCH_FROM:
             query = st.text_input(
-                "Buscar",
+                t("Buscar"),
                 key=f"{mode or 'todas'}_busca",
                 type="search",
-                placeholder="Buscar conversas",
+                placeholder=t("Buscar conversas"),
                 icon=":material/search:",
                 label_visibility="collapsed",
                 live=True,
             )
             items = [c for c in items if mentions(c, query)]
             if not items:
-                st.caption("Nenhuma conversa encontrada.")
+                st.caption(t("Nenhuma conversa encontrada."))
         elif not items:
-            st.caption("Suas conversas aparecem aqui.")
+            st.caption(t("Suas conversas aparecem aqui."))
         items.sort(key=lambda c: c.id not in busy)
         groups = groupby(
             items[:MAX_SHOWN],
-            key=lambda c: RUNNING_LABEL if c.id in busy else age_label(c.updated_at),
+            key=lambda c: t(RUNNING_LABEL) if c.id in busy else age_label(c.updated_at),
         )
         for label, group in groups:
             st.caption(label)
@@ -133,7 +140,7 @@ def _render_drawer(
                     icon = ":material/error:"
                 _render_row(conv, conv.id == current, open_one, close_current, icon)
         if len(items) > MAX_SHOWN:
-            st.caption(f"Mais {len(items) - MAX_SHOWN} na busca.")
+            st.caption(t("Mais {count} na busca.", count=len(items) - MAX_SHOWN))
 
 
 def _render_row(
@@ -154,7 +161,7 @@ def _render_row(
     row = f"az-{'atual' if is_current else 'conversa'}-{conv.id}"
     with st.container(key=row, horizontal=True, vertical_alignment="center", gap=None):
         if st.button(
-            conv.title or "Conversa",
+            shown_title(conv),
             key=f"az_abrir_{conv.id}",
             type="tertiary",
             width="stretch",
@@ -163,8 +170,9 @@ def _render_row(
             open_one(conv)
             st.rerun()
         chosen = st.menu_button(
-            "Opções",
+            t("Opções"),
             [RENAME, DELETE],
+            format_func=t,
             key=f"az_opcoes_{conv.id}",
             type="tertiary",
             icon=":material/more_horiz:",
@@ -181,11 +189,14 @@ def _finish_action() -> None:
 def _render_rename(conv: Conversation) -> None:
     with st.form(f"az_renomear_{conv.id}", border=False):
         title = st.text_input(
-            "Nome da conversa", conv.title, max_chars=MAX_TITLE_CHARS, label_visibility="collapsed"
+            t("Nome da conversa"),
+            shown_title(conv),
+            max_chars=MAX_TITLE_CHARS,
+            label_visibility="collapsed",
         )
         with st.container(horizontal=True):
-            saved = st.form_submit_button("Salvar", type="primary")
-            cancelled = st.form_submit_button("Cancelar")
+            saved = st.form_submit_button(t("Salvar"), type="primary")
+            cancelled = st.form_submit_button(t("Cancelar"))
     if saved and title.strip():
         rename_conversation(conv.id, title)
     if saved or cancelled:
@@ -197,10 +208,10 @@ def _render_delete(
     conv: Conversation, is_current: bool, close_current: Callable[[], None]
 ) -> None:
     with st.container(key="az-apagar"):
-        st.text(f"Apagar “{conv.title}”? Não dá para desfazer.")
+        st.text(t("Apagar “{title}”? Não dá para desfazer.", title=shown_title(conv)))
         with st.container(horizontal=True):
-            confirmed = st.button("Apagar", key="az_apagar_sim", type="primary")
-            cancelled = st.button("Cancelar", key="az_apagar_nao")
+            confirmed = st.button(t("Apagar"), key="az_apagar_sim", type="primary")
+            cancelled = st.button(t("Cancelar"), key="az_apagar_nao")
     if confirmed:
         delete_conversation(conv.id)
     if confirmed or cancelled:

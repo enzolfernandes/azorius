@@ -18,6 +18,8 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
+from .i18n import mark, t
+
 _WINDOWS_PATH = Path(r"C:\Program Files\Tailscale\tailscale.exe")
 # O Funnel só aceita 443, 8443 e 10000; a 443 costuma já estar em uso.
 PUBLIC_PORTS = (8443, 10000)
@@ -26,8 +28,9 @@ _URL = re.compile(r"https://\S+")
 # O link pode cair se o PC dormir ou o Tailscale reiniciar; ele volta sozinho.
 RETRY_SECONDS = 20
 
-NOT_INSTALLED = "Não encontrei o Tailscale neste computador."
-DROPPED = "O link público caiu. Tentando de novo."
+# Este processo não tem tela: os avisos saem no idioma que o administrador salvou.
+NOT_INSTALLED = mark("Não encontrei o Tailscale neste computador.")
+DROPPED = mark("O link público caiu. Tentando de novo.")
 
 
 def _program() -> str | None:
@@ -48,7 +51,7 @@ class Funnel:
         """Bloqueia enquanto o link existir."""
         program = _program()
         if not program:
-            self._report("link_error", NOT_INSTALLED)
+            self._report("link_error", t(NOT_INSTALLED))
             return
         output: list[str] = []
         for port in PUBLIC_PORTS:
@@ -67,7 +70,7 @@ class Funnel:
                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     )
                 except OSError as exc:
-                    self._report("link_error", f"O Tailscale não abriu: {exc}")
+                    self._report("link_error", t("O Tailscale não abriu: {error}", error=exc))
                     return
             opened = False
             output = []
@@ -86,10 +89,10 @@ class Funnel:
             if self._stopped:
                 return
             if opened:
-                self._report("link_error", DROPPED)
+                self._report("link_error", t(DROPPED))
                 return
         detail = " ".join(line for line in output if line)[:300]
-        self._report("link_error", f"O Tailscale não criou o link. {detail}".strip())
+        self._report("link_error", f"{t('O Tailscale não criou o link.')} {detail}".strip())
 
     def stop(self) -> None:
         with self._lock:

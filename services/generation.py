@@ -11,6 +11,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterable
 
+from . import i18n
 from .conversations import (
     Conversation,
     exists,
@@ -37,7 +38,7 @@ class Generation:
 
     def __init__(self, conversation_id: str):
         self.conversation_id = conversation_id
-        self.doing = "Começando..."
+        self.doing = i18n.t("Começando...")
         self.draft = ""
         self.is_running = True
 
@@ -121,12 +122,17 @@ def complete(conversation_id: str, work: Work) -> bool:
 
 def _launch(conversation_id: str, work: Work) -> None:
     generation = _running[conversation_id] = Generation(conversation_id)
+    # A resposta sai no idioma de quem pediu, mesmo que a tela mude depois.
     threading.Thread(
-        target=_run, args=(generation, work), name=f"resposta-{conversation_id}", daemon=True
+        target=_run,
+        args=(generation, work, i18n.current()),
+        name=f"resposta-{conversation_id}",
+        daemon=True,
     ).start()
 
 
-def _run(generation: Generation, work: Work) -> None:
+def _run(generation: Generation, work: Work, language: str) -> None:
+    i18n.use(language)
     try:
         conversation = load_conversation(generation.conversation_id)
         if conversation is None:
@@ -139,7 +145,7 @@ def _run(generation: Generation, work: Work) -> None:
             problem = str(exc)
         else:
             logger.exception("A geração falhou")
-            problem = f"Algo deu errado: {type(exc).__name__}: {exc}"
+            problem = i18n.t("Algo deu errado: {error}", error=f"{type(exc).__name__}: {exc}")
         _save_failure(generation.conversation_id, problem)
     finally:
         # Só depois de salvar: a tela lê a conversa assim que a geração some daqui.

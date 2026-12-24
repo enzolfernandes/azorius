@@ -9,14 +9,22 @@ from collections import OrderedDict
 
 from services.decklist_parse import (
     is_cut_section,
+    is_entry_section,
     parse_card_line,
     parse_decklist_text,
 )
+from services.i18n import every, mark, t
 
-# Mensagens do usuário que começam um deck novo na mesma conversa.
-AUTOPILOT_MARKER = "[Geração rápida]"
-UPGRADE_MARKER = "Quero melhorar esta lista"
-BRACKET_MARKER = "Quero mudar o bracket desta lista"
+# Mensagens do usuário que começam um deck novo na mesma conversa. Vão para a conversa
+# no idioma de quem pediu, e são reconhecidas em qualquer um.
+AUTOPILOT_MARKER = mark("[Geração rápida]")
+UPGRADE_MARKER = mark("Quero melhorar esta lista")
+BRACKET_MARKER = mark("Quero mudar o bracket desta lista")
+OTHER_SECTION = mark("Outros")
+
+
+def starts_quick_deck(text: str) -> bool:
+    return text.startswith(every(AUTOPILOT_MARKER))
 
 
 def extract_entries_from_text(text: str) -> list[tuple[str, int, str]]:
@@ -34,7 +42,7 @@ def extract_entries_from_text(text: str) -> list[tuple[str, int, str]]:
         card = parse_card_line(line)
         if card:
             qty, name = card
-            entries.append(("Outros", qty, name))
+            entries.append((t(OTHER_SECTION), qty, name))
     return entries
 
 
@@ -64,7 +72,7 @@ def merge_entries(
         by_key[key] = {
             "name": name,
             "qty": int(item.get("qty") or 1),
-            "section": (item.get("section") or "Outros").strip() or "Outros",
+            "section": (item.get("section") or "").strip() or t(OTHER_SECTION),
         }
 
     for section, qty, name in new_entries:
@@ -72,14 +80,14 @@ def merge_entries(
         if not name or qty < 1:
             continue
         key = _key(name)
-        section = (section or "Outros").strip() or "Outros"
+        section = (section or "").strip() or t(OTHER_SECTION)
         if is_cut_section(section):
             if key in by_key:
                 by_key[key]["qty"] -= int(qty)
                 if by_key[key]["qty"] < 1:
                     del by_key[key]
             continue
-        if key in by_key and key in _BASICS and section.lower().startswith("entra"):
+        if key in by_key and key in _BASICS and is_entry_section(section):
             # "# Entradas" com básico soma: "2x Island" são duas a mais.
             by_key[key]["qty"] += int(qty)
             continue
@@ -105,9 +113,9 @@ def rebuild_from_messages(messages: list[dict]) -> list[dict]:
     for msg in messages or []:
         text = str(msg.get("content") or "")
         if msg.get("role") == "user":
-            if text.startswith(AUTOPILOT_MARKER):
+            if starts_quick_deck(text):
                 assembled = []
-            elif text.startswith((UPGRADE_MARKER, BRACKET_MARKER)):
+            elif text.startswith((*every(UPGRADE_MARKER), *every(BRACKET_MARKER))):
                 assembled = merge_entries([], extract_entries_from_text(text))
         if msg.get("role") != "assistant":
             continue
@@ -125,7 +133,7 @@ def group_by_section(assembled: list[dict]) -> list[tuple[str, list[dict]]]:
     order: list[str] = []
     groups: dict[str, list[dict]] = {}
     for item in assembled or []:
-        section = (item.get("section") or "Outros").strip() or "Outros"
+        section = (item.get("section") or "").strip() or t(OTHER_SECTION)
         if section not in groups:
             groups[section] = []
             order.append(section)

@@ -13,6 +13,7 @@ from typing import Any
 
 import streamlit as st
 
+from services import i18n
 from ui import blocks
 
 logger = logging.getLogger(__name__)
@@ -23,15 +24,18 @@ class Errand:
         self.doing = doing
         self.result: Any = None
         self.error: Exception | None = None
-        # `work` não pode tocar na sessão: roda fora da tela.
-        self._thread = threading.Thread(target=self._run, args=(work,), daemon=True)
+        # `work` não pode tocar na sessão: roda fora da tela, no idioma de quem pediu.
+        self._thread = threading.Thread(
+            target=self._run, args=(work, i18n.current()), daemon=True
+        )
         self._thread.start()
 
     @property
     def is_running(self) -> bool:
         return self._thread.is_alive()
 
-    def _run(self, work: Callable[[], Any]) -> None:
+    def _run(self, work: Callable[[], Any], language: str) -> None:
+        i18n.use(language)
         try:
             self.result = work()
         except Exception as exc:

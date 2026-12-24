@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 import streamlit as st
 
 from services import dictation, groq_speech
+from services.i18n import t
 from ui import background, speech
 
 
@@ -18,15 +19,17 @@ def enable_reading() -> None:
 def engine_label() -> str:
     """Onde o ditado vira texto agora, para os Ajustes."""
     if not groq_speech.is_configured():
-        return (
+        return t(
             "O áudio vira texto neste PC e não sai dele. Para acertar mais, crie uma chave "
             "gratuita em https://console.groq.com/keys, coloque a linha `GROQ_API_KEY=...` no "
             "arquivo `.env`, feche o Azorius e abra de novo. O áudio passa a ir para o Groq, "
             "inclusive o dos convidados."
         )
-    label = "O áudio vai para o Groq, que devolve o texto. Se ele falhar, este PC faz o ditado."
+    label = t(
+        "O áudio vai para o Groq, que devolve o texto. Se ele falhar, este PC faz o ditado."
+    )
     if groq_speech.problem():
-        label += f" No último ditado: {groq_speech.problem()}."
+        label += " " + t("No último ditado: {problem}.", problem=groq_speech.problem())
     return label
 
 
@@ -34,7 +37,7 @@ def privacy_note() -> str:
     """Aviso para quem dita sem ver os Ajustes."""
     if not groq_speech.is_configured():
         return ""
-    return "O que você ditar vai para o Groq, um serviço externo, virar texto."
+    return t("O que você ditar vai para o Groq, um serviço externo, virar texto.")
 
 
 def chat_box(
@@ -91,8 +94,8 @@ def _receive(sent, errand: str, on_text: Callable[[str], None], card_names: list
             return typed, str(exc)
 
     waiting = (
-        "Preparando o ditado. Só na primeira vez, são 460 MB para baixar..."
+        t("Preparando o ditado. Só na primeira vez, são 460 MB para baixar...")
         if dictation.needs_download()
-        else "Escrevendo o que você ditou..."
+        else t("Escrevendo o que você ditou...")
     )
     background.begin(errand, waiting, transcribe)

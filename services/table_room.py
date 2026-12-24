@@ -17,6 +17,9 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+from . import i18n
+from .i18n import t
+
 logger = logging.getLogger(__name__)
 
 # Sem I e O, que se confundem com 1 e 0.
@@ -41,7 +44,9 @@ MAX_FAILURES_TOTAL = 100
 DAILY_QUESTIONS = 100
 
 # Nomes que fariam alguém passar pelo juiz.
-_RESERVED_NAMES = {"juiz", "o juiz", "azorius", "assistant", "ai", "user", "human"}
+_RESERVED_NAMES = {
+    "juiz", "o juiz", "judge", "the judge", "azorius", "assistant", "ai", "user", "human"
+}
 
 WAITING = "waiting"
 ANSWERING = "answering"
@@ -80,6 +85,8 @@ class Exchange:
     answer: str = ""
     cards: list[dict] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    # Idioma de quem perguntou: o juiz responde nele.
+    lang: str = i18n.DEFAULT
 
 
 @dataclass
@@ -92,11 +99,11 @@ class _Person:
 def clean_name(raw: str) -> str:
     name = " ".join("".join(c if c.isprintable() else " " for c in raw).split())
     if not any(c.isalnum() for c in name):
-        raise RoomError("Diga seu nome para entrar.")
+        raise RoomError(t("Diga seu nome para entrar."))
     if len(name) > MAX_NAME_CHARS:
-        raise RoomError(f"Use um nome de até {MAX_NAME_CHARS} letras.")
+        raise RoomError(t("Use um nome de até {count} letras.", count=MAX_NAME_CHARS))
     if name.casefold() in _RESERVED_NAMES:
-        raise RoomError("Esse nome é reservado. Escolha outro.")
+        raise RoomError(t("Esse nome é reservado. Escolha outro."))
     return name
 
 
@@ -169,7 +176,7 @@ class Room:
 
     def _present(self) -> dict[str, _Person]:
         limit = self._clock() - PRESENCE_SECONDS
-        return {t: p for t, p in self._people.items() if p.seen_at >= limit}
+        return {token: p for token, p in self._people.items() if p.seen_at >= limit}
 
     def enter(self, code: str, name: str, *, token: str, address: str) -> None:
         """Confere o código e põe a pessoa na sala."""
@@ -177,25 +184,29 @@ class Room:
             recent = self._clock() - ATTEMPT_WINDOW
             mine = sum(who == address and at > recent for at, who in self._failures)
             if len(self._failures) >= MAX_FAILURES_TOTAL:
-                raise RoomError("A entrada foi trancada por excesso de códigos errados.")
+                raise RoomError(t("A entrada foi trancada por excesso de códigos errados."))
             if mine >= MAX_FAILURES_PER_ADDRESS:
-                raise RoomError("Muitas tentativas com código errado. Espere 10 minutos.")
+                raise RoomError(t("Muitas tentativas com código errado. Espere 10 minutos."))
             if not self.is_open or code.strip().upper() != self.code:
                 self._failures.append((self._clock(), address))
-                raise RoomError("Código errado, ou a sala já fechou.")
+                raise RoomError(t("Código errado, ou a sala já fechou."))
             name = clean_name(name)
             others = {
                 p.name.casefold()
-                for t, p in self._present().items()
-                if t != token and not p.is_host
+                for other, p in self._present().items()
+                if other != token and not p.is_host
             }
             if name.casefold() in others | {self.host_name.casefold()}:
                 raise RoomError(
-                    f"Já tem {name} na sala. Se for você voltando, espere "
-                    f"{PRESENCE_SECONDS} segundos; se não, use outro nome."
+                    t(
+                        "Já tem {name} na sala. Se for você voltando, espere "
+                        "{seconds} segundos; se não, use outro nome.",
+                        name=name,
+                        seconds=PRESENCE_SECONDS,
+                    )
                 )
             if len(others) >= MAX_PEOPLE:
-                raise RoomError("A sala está cheia.")
+                raise RoomError(t("A sala está cheia."))
             self._people[token] = _Person(name, False, self._clock())
 
     def join_as_host(self, token: str) -> None:
@@ -260,21 +271,30 @@ class Room:
         """Coloca a pergunta na conversa; o juiz responde uma por vez, em ordem."""
         question = question.strip()
         if not question:
-            raise RoomError("Escreva a pergunta.")
+            raise RoomError(t("Escreva a pergunta."))
         if len(question) > MAX_QUESTION_CHARS:
-            raise RoomError(f"Pergunta longa demais: o limite é {MAX_QUESTION_CHARS} letras.")
+            raise RoomError(
+                t("Pergunta longa demais: o limite é {count} letras.", count=MAX_QUESTION_CHARS)
+            )
         with self._lock:
             person = self._people.get(token)
             if person is None or not self.is_open:
-                raise RoomError("A sala já fechou.")
+                raise RoomError(t("A sala já fechou."))
             if not self.questions_left:
-                raise RoomError("As perguntas desta sala acabaram.")
+                raise RoomError(t("As perguntas desta sala acabaram."))
             if sum(e.status == WAITING for e in self._exchanges) >= MAX_WAITING:
-                raise RoomError("Já há perguntas na fila. Espere o juiz responder e mande de novo.")
+                raise RoomError(
+                    t("Já há perguntas na fila. Espere o juiz responder e mande de novo.")
+                )
             if not self._daily.take():
-                raise RoomError("O limite de perguntas de hoje acabou.")
+                raise RoomError(t("O limite de perguntas de hoje acabou."))
             self._exchanges.append(
-                Exchange(id=len(self._exchanges), author=person.name, question=question)
+                Exchange(
+                    id=len(self._exchanges),
+                    author=person.name,
+                    question=question,
+                    lang=i18n.current(),
+                )
             )
             if not self._working:
                 self._working = True
@@ -311,10 +331,11 @@ class Room:
                 with self._lock:
                     exchange.answer = text
 
+            i18n.use(exchange.lang)
             try:
                 reply = self._answer(exchange.author, exchange.question, self._history(), show)
                 if not reply.text.strip():
-                    raise ValueError("O modelo devolveu uma resposta vazia.")
+                    raise ValueError(t("A IA devolveu uma resposta vazia."))
             except Exception as exc:  # a fila continua mesmo se uma resposta falhar
                 with self._lock:
                     exchange.status = FAILED

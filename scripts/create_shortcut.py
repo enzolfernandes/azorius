@@ -12,6 +12,11 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
+# Garante import de `services` ao rodar como script.
+sys.path.insert(0, str(ROOT))
+
+from services.i18n import t  # noqa: E402
+
 ICON = ROOT / "data" / "azorius.ico"
 
 # Os caminhos vão por variáveis de ambiente, para acentos e aspas não quebrarem o comando.
@@ -32,7 +37,7 @@ $path
 
 def main() -> int:
     if sys.platform != "win32":
-        print("ERRO: o atalho é só para Windows. Use: streamlit run app.py")
+        print(t("ERRO: o atalho é só para Windows. Use: streamlit run app.py"))
         return 1
     ICON.parent.mkdir(exist_ok=True)
     Image.open(ROOT / "ui" / "icon.png").save(ICON)
@@ -51,7 +56,7 @@ def main() -> int:
         errors="replace",
     )
     if result.returncode or not result.stdout.strip():
-        print(f"ERRO: o atalho não foi criado. {result.stderr.strip()}")
+        print(t("ERRO: o atalho não foi criado."), result.stderr.strip())
         return 1
     print(f"OK: {result.stdout.strip()}")
     return 0

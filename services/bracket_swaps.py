@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from .card_preview import format_brl_label
 from .card_roles import LAND, RAMP, SYNERGY
 from .deck_brackets import BRACKETS, flag_limits
+from . import i18n
+from .i18n import mark, t
 from .deck_selection import (
     Candidate,
     DeckBuilder,
@@ -50,28 +52,37 @@ NEEDS_BUILD_AROUND = frozenset(
     )
 )
 
-PACE_REASON = "acelera demais o deck"
+# Marca os cortes de ritmo; quem mostra o motivo chama `t()`.
+PACE_REASON = mark("acelera demais o deck")
 # Turno estimado de uma lista de cartas (sem o comandante e sem os básicos).
 TurnLookup = Callable[[list[Candidate]], float]
 
 _FLAG_ORDER = ("land_denial", "fast_mana", "game_changers", "extra_turns")
 _FLAG_LABELS = {
-    "land_denial": "destruição ou trava de terrenos",
-    "fast_mana": "mana rápida",
+    "land_denial": mark("destruição ou trava de terrenos"),
+    "fast_mana": mark("mana rápida"),
     "game_changers": "Game Changer",
-    "extra_turns": "turno extra",
+    "extra_turns": mark("turno extra"),
 }
 
 
 def _cut_text(flag: str, bracket: int) -> str:
     limit = flag_limits(bracket)[flag]
-    return _FLAG_LABELS[flag] + (f", o limite é {limit}" if limit else "")
+    label = t(_FLAG_LABELS[flag])
+    return t("{label}, o limite é {limit}", label=label, limit=limit) if limit else label
 
 
 def _limit_text(flag: str, bracket: int) -> str:
     limit = flag_limits(bracket)[flag]
-    allowed = f"aceita até {limit}" if limit else "não aceita"
-    return f"{_FLAG_LABELS[flag]}, o Bracket {bracket} {allowed}"
+    label = t(_FLAG_LABELS[flag])
+    if limit:
+        return t(
+            "{label}, o Bracket {bracket} aceita até {limit}",
+            label=label,
+            bracket=bracket,
+            limit=limit,
+        )
+    return t("{label}, o Bracket {bracket} não aceita", label=label, bracket=bracket)
 
 
 @dataclass
@@ -97,15 +108,18 @@ class DeckFacts:
 
 
 def turn_text(turn: float) -> str:
-    """8,4; e 10 em vez de 10,0."""
-    return f"{turn:.1f}".removesuffix(".0").replace(".", ",")
+    """8,4 (8.4 em inglês); e 10 em vez de 10,0."""
+    return i18n.decimal(turn)
 
 
 def _pace_text(turn: float, bracket: int) -> str:
     start = next(start for start, band in SPEED_BANDS if band == bracket)
-    return (
-        f"ritmo, ameaça vencer por volta do turno {turn_text(turn)} "
-        f"e o Bracket {bracket} pede {turn_text(start)} ou mais"
+    return t(
+        "ritmo, ameaça vencer por volta do turno {turn} "
+        "e o Bracket {bracket} pede {start} ou mais",
+        turn=turn_text(turn),
+        bracket=bracket,
+        start=turn_text(start),
     )
 
 
@@ -118,7 +132,13 @@ def card_problems(facts: DeckFacts, bracket: int) -> list[str]:
             found.append(f"{_limit_text(flag, bracket)}: {', '.join(names)}")
     if facts.sure_combos and not BRACKETS[bracket].two_card_combos:
         pairs = "; ".join(" + ".join(c.cards) for c in facts.sure_combos)
-        found.append(f"combo de duas cartas, o Bracket {bracket} não aceita: {pairs}")
+        found.append(
+            t(
+                "combo de duas cartas, o Bracket {bracket} não aceita: {pairs}",
+                bracket=bracket,
+                pairs=pairs,
+            )
+        )
     return found
 
 
@@ -166,9 +186,11 @@ def cards_to_cut(facts: DeckFacts, bracket: int) -> dict[str, str]:
             for name in combo.cards
             if front_name(name) != piece
         ]
-        reason = "combo de duas cartas"
+        reason = t("combo de duas cartas")
         if partners:
-            reason += f" com {' e '.join(partners[:2])}"
+            reason = t(
+                "combo de duas cartas com {partners}", partners=t(" e ").join(partners[:2])
+            )
         cuts[by_key[piece].name] = reason
         pending = [c for c in pending if piece not in map(front_name, c.cards)]
     return cuts
@@ -246,7 +268,7 @@ def _builder(
 
 def _identity_bond(card: Candidate, themes: list[Theme]) -> float:
     """Quanto a carta é a cara do deck; com tribo, a tribo pesa mais que o resto."""
-    tribes = [t for t in themes if t.key.startswith("tribe:")]
+    tribes = [theme for theme in themes if theme.key.startswith("tribe:")]
     if not tribes:
         return synergy_score(card.card, themes)
     return (synergy_score(card.card, tribes) > 0) + 0.2 * synergy_score(card.card, themes)
@@ -503,10 +525,16 @@ def plan_climb(
     if routes and not entry:
         if cheapest < float("inf") and budget is not None and cheapest > budget:
             return Plan(
-                blocked=f"não cabe em {format_brl_label(budget)}. As cartas mais baratas que achei "
-                f"para a lista ser desse bracket somam {format_brl_label(cheapest)} (estimativa)"
+                blocked=t(
+                    "não cabe em {budget}. As cartas mais baratas que achei "
+                    "para a lista ser desse bracket somam {cheapest} (estimativa)",
+                    budget=format_brl_label(budget),
+                    cheapest=format_brl_label(cheapest),
+                )
             )
-        return Plan(blocked="não achei nas cores do comandante cartas que levem a lista até lá")
+        return Plan(
+            blocked=t("não achei nas cores do comandante cartas que levem a lista até lá")
+        )
 
     keep = frozenset(c.name for c in entry)
     if _routes(bracket):
@@ -526,7 +554,7 @@ def plan_climb(
         if reached(builder.chosen) == bracket:
             break
     else:
-        return Plan(blocked="as trocas que achei não mudam o ritmo do deck o bastante")
+        return Plan(blocked=t("as trocas que achei não mudam o ritmo do deck o bastante"))
 
     outs = [c for c in owned if c.name not in builder.names]
     ins = [c for c in builder.chosen if c.name not in original]
