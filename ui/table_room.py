@@ -49,7 +49,7 @@ def _render_top(note: str) -> None:
         vertical_alignment="center",
         horizontal_alignment="distribute",
     ):
-        st.html('<div class="az-brand">Azorius</div>')
+        st.html(f'<div class="az-brand">{blocks.mascot()}Azorius</div>')
         # Cada convidado escolhe o próprio idioma; o do administrador não muda.
         address, other = language.switch_link()
         st.html(
@@ -201,18 +201,18 @@ def _render_exchange(
     st.html(f'<div class="az-anchor" id="{_anchor(index)}">{question}</div>')
     answer = _without_brackets(exchange.answer)
     if exchange.status == WAITING:
-        st.caption(t("Na fila."))
+        st.html(blocks.progress(t("Na fila."), blocks.LOOKS))
     elif exchange.status == FAILED:
         failed = t("O juiz não conseguiu responder.")
         st.error(f"{failed} {t('Mande a pergunta de novo.')}" if is_live else failed)
     elif not answer:
-        st.caption(t("O juiz está consultando as regras..."))
+        st.html(blocks.progress(t("O juiz está consultando as regras..."), blocks.THINKS))
     elif exchange.status == ANSWERING:
         draft = blocks.judge_draft(answer, popover_ids(f"mesa{index}"), author=t(JUDGE_NAME))
         # Só com a palavra de abertura ainda não há o que mostrar.
         if draft:
             st.html(draft)
-        st.caption(t("Escrevendo..."))
+        st.html(blocks.progress(t("Escrevendo..."), blocks.THINKS))
     else:
         rules, _ = official_rules()
         st.html(

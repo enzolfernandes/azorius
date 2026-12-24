@@ -387,7 +387,7 @@ def render_topbar() -> str:
         horizontal_alignment="distribute",
     ):
         menu = conversation_list.menu_button() if st.session_state.app_ready else ""
-        st.html(f'<div class="az-left">{menu}<div class="az-brand">Azorius</div></div>')
+        st.html(f'<div class="az-left">{menu}<div class="az-brand">{blocks.mascot()}Azorius</div></div>')
         return st.segmented_control(
             t("Ir para"),
             options=list(NAV_LABELS),
@@ -769,7 +769,7 @@ def _render_progress(running: generation.Generation, *, show_draft: bool) -> Non
         # Só com a palavra de abertura ainda não há o que mostrar.
         if draft:
             st.html(draft)
-    st.html(blocks.progress(running.doing))
+    st.html(blocks.progress(running.doing, blocks.THINKS))
 
 
 def _show_consulted(spot, groups: list[list[dict]], *, beside: bool = True) -> None:

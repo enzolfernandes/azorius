@@ -12,6 +12,7 @@ from base64 import b64encode
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import streamlit
 from anyio import to_thread
 from starlette.requests import HTTPConnection, Request
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
@@ -23,7 +24,7 @@ from services.desktop import BUSY_PATH
 from services.i18n import t
 from services.owner_login import MAX_FIELD_CHARS, SESSION_SECONDS, LoginError
 from services.table_room import CODE_LENGTH, MAX_NAME_CHARS, RoomError
-from ui import skins, visitors
+from ui import blocks, skins, visitors
 
 LOGIN_PATH, GUEST_PATH, EXIT_PATH = "/entrar", "/convidado", "/sair"
 MAX_FORM_BYTES = 4096
@@ -82,7 +83,7 @@ async def _answer(request: Request, role: str | None) -> Response | None:
     if path == BUSY_PATH and role == visitors.OWNER:
         return PlainTextResponse(_busy_with(), headers=_HEADERS)
     if role:
-        return None
+        return _opening_page() if path == "/" and request.method == "GET" else None
     if path == "/" and request.method in ("GET", "HEAD"):
         return _entry_page(code=request.query_params.get("sala", ""))
     if path in (LOGIN_PATH, GUEST_PATH):
@@ -170,7 +171,7 @@ _ENTRY_CSS = """
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;min-height:100dvh;display:grid;grid-template-rows:auto 1fr;background:var(--bg);color:var(--ink);font:16.5px/1.45 var(--font),system-ui,sans-serif}
 header{display:grid;place-content:center;justify-items:center;gap:12px;padding:36px 16px 30px;background:var(--bar);color:var(--on-bar)}
-header::before{content:"";width:var(--size,104px);aspect-ratio:64/57;background:currentColor;-webkit-mask:var(--mark) center/contain no-repeat;mask:var(--mark) center/contain no-repeat}
+header .az-mascot{--s:var(--size,117px);color:inherit}
 h1{font:800 32px/1.1 var(--title-font),system-ui,sans-serif;margin:0}
 main{width:100%;max-width:432px;margin:0 auto;padding:28px 16px 48px}
 fieldset{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 0 24px;padding:4px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
@@ -189,7 +190,7 @@ button{width:100%;margin-top:4px;padding:13px;font:inherit;font-weight:700;color
 [role=alert]{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--link);border-radius:8px;padding:10px 12px}
 .lang{margin:26px 0 0;text-align:center}
 .lang a{display:inline-block;padding:10px 14px;color:var(--link);font-weight:600}
-@media(min-width:900px){body{grid-template:none/1fr 1fr}header{--size:min(300px,24vw);gap:26px}h1{font-size:52px}main{align-self:center}}
+@media(min-width:900px){body{grid-template:none/1fr 1fr}header{--size:min(338px,27vw);gap:26px}h1{font-size:52px}main{align-self:center}}
 """
 
 
@@ -216,8 +217,8 @@ def _entry_page(
 <html lang="{i18n.html_code()}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Azorius</title><link rel="icon" type="image/png" href="data:image/png;base64,{_ICON}">
-<style>{look}{_ENTRY_CSS}</style></head>
-<body><header><h1>Azorius</h1></header><main>
+<style>{look}{skins.MASCOT_CSS}{_ENTRY_CSS}</style></head>
+<body><header>{blocks.mascot(blocks.LOOKS)}<h1>Azorius</h1></header><main>
 <fieldset><legend>{t("Entrar como")}</legend>
 <input type="radio" name="papel" id="convidado"{"" if as_admin else " checked"}><label for="convidado">{t("Convidado")}</label>
 <input type="radio" name="papel" id="administrador"{" checked" if as_admin else ""}><label for="administrador">{t("Administrador")}</label>
@@ -240,3 +241,36 @@ def _entry_page(
 </main></body></html>"""
     failed = guest_error or login_error
     return HTMLResponse(page, 401 if failed else 200, _HEADERS)
+
+
+# Abertura ----------------------------------------------------------------------
+
+_SHELL = Path(streamlit.__file__).parent / "static" / "index.html"
+_SHELL_ROOT = '<div id="root">'
+
+# Some quando chega a barra do topo, ou um aviso do Streamlit no lugar dela. Não recebe
+# cliques e, se nada disso vier, sai sozinha: nenhum erro pode ficar encoberto.
+_OPENING_CSS = """
+#az-abrindo{position:fixed;inset:0;z-index:999999;display:grid;place-content:center;justify-items:center;gap:6px;background:var(--bg);color:var(--ink);font:17px/1.4 var(--font),system-ui,sans-serif;pointer-events:none;animation:az-abriu .3s 20s forwards}
+#az-abrindo .az-mascot{--s:104px;margin:0}
+body:has(.st-key-az-topo,.st-key-az-sala,[data-testid=stException],[data-testid=stAlertContainer],[role=dialog]) #az-abrindo{display:none}
+@keyframes az-abriu{to{opacity:0;visibility:hidden}}
+"""
+
+
+def _opening_page() -> Response | None:
+    """A página do Streamlit com o mascote girando até a tela chegar."""
+    try:
+        shell = _SHELL.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    if _SHELL_ROOT not in shell:
+        return None
+    look = skins.colors_css(*skins.resolve(*load_appearance()))
+    opening = (
+        f"<style>{look}{skins.MASCOT_CSS}{_OPENING_CSS}</style>"
+        f'<div id="az-abrindo" role="status">{blocks.mascot(blocks.SPINS)}{t("Abrindo...")}</div>'
+    )
+    shell = shell.replace("<title>Streamlit</title>", "<title>Azorius</title>", 1)
+    shell = shell.replace(_SHELL_ROOT, opening + _SHELL_ROOT, 1)
+    return HTMLResponse(shell, headers={"Cache-Control": "no-cache"})

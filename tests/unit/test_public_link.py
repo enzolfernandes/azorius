@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from services import funnel
+from services import funnel, i18n
 from services.public_link import PublicLink
 
 
@@ -51,4 +51,5 @@ def test_missing_tailscale_reaches_the_screen(link, monkeypatch, tmp_path):
     ]
     link.start(8501)
     wait_for(lambda: link.state.problem)
-    assert link.state.problem == funnel.NOT_INSTALLED
+    # O processo do link lê o idioma salvo no PC, que o teste não controla.
+    assert link.state.problem in i18n.every(funnel.NOT_INSTALLED)

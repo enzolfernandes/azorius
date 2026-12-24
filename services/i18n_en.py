@@ -516,6 +516,7 @@ EN: dict[str, str] = {
     "Suas conversas aparecem aqui.": "Your conversations show up here.",
     # ui/gate.py
     "Entre pelo endereço principal.": "Come in through the main address.",
+    "Abrindo...": "Opening...",
     "Há uma sala aberta na Mesa.": "There is an open room at the Table.",
     "Há uma resposta sendo escrita.": "An answer is being written.",
     "Pedido vindo de outro site.": "Request coming from another site.",

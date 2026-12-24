@@ -350,10 +350,22 @@ def mana_curve(rows: list[dict]) -> str:
     return f'<div class="az-curve" role="img" aria-label="{t("Curva de mana")}">{bars}</div>'
 
 
-def progress(text: str) -> str:
-    """Etapa de uma resposta em andamento."""
-    return f'<div class="az-doing" role="status">{html.escape(text)}</div>'
+# Humores do mascote (`ui/skins.py`): carregando, pensando e esperando a pessoa.
+SPINS, THINKS, LOOKS = "spins", "thinks", "looks"
+
+
+def mascot(mood: str = "") -> str:
+    """O símbolo com vida; sem humor, só pisca."""
+    return f'<span class="az-mascot {mood}" aria-hidden="true"></span>'
+
+
+def progress(text: str, mood: str = SPINS) -> str:
+    """Etapa de uma espera: o mascote gira ao carregar e matuta enquanto a IA responde."""
+    return f'<div class="az-doing" role="status">{mascot(mood)}{html.escape(text)}</div>'
 
 
 def empty(title: str, text: str) -> str:
-    return f'<div class="az-empty"><b>{html.escape(title)}</b>{html.escape(text)}</div>'
+    return (
+        f'<div class="az-empty">{mascot(LOOKS)}<b>{html.escape(title)}</b>'
+        f"{html.escape(text)}</div>"
+    )
