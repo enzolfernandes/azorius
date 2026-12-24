@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="ui/icon.png" width="112" alt="Azorius logo: three white points around a circle, on a blue background">
+<img src="ui/mascot.svg" width="112" alt="Azorius mascot: three white points around an eye that blinks and looks around, on a blue background">
 
 # Azorius
 
