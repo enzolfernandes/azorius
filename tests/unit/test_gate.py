@@ -80,6 +80,8 @@ def test_app_opens_behind_the_spinning_mascot(isolated_data_dir):
     page = visitor("http://127.0.0.1:8501", {}).get("/")
     opening = page.text.index('id="az-abrindo"')
     assert "az-mascot spins" in page.text[opening:] and "<title>Azorius</title>" in page.text
+    # Com o ícone do Azorius desde o primeiro instante, não o do Streamlit.
+    assert 'rel="shortcut icon" href="data:image/png;base64,' in page.text
     # Por cima da página do Streamlit, que vem inteira logo depois.
     assert opening < page.text.index('<div id="root">') < page.text.index("</body>")
     assert page.headers["cache-control"] == "no-cache"

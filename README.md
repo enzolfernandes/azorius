@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="ui/icon.png" width="112" alt="Logo do Azorius: três pontas brancas em volta de um círculo, sobre fundo azul">
+<img src="ui/mascot.svg" width="112" alt="Mascote do Azorius: três pontas brancas em volta de um olho que pisca e olha em volta, sobre fundo azul">
 
 # Azorius
 
