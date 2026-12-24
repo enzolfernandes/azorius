@@ -39,7 +39,13 @@ Você precisa do Python 3.11 ou mais novo (testado no 3.11 e no 3.13) e de uma c
    GROQ_API_KEY=...           # opcional: ditado mais preciso (ver Voz)
    ```
 
-3. Abra o app:
+3. Abra o app. No Windows, crie o atalho e use-o daí em diante (veja [No Windows](#no-windows-sem-terminal)):
+
+   ```bash
+   python scripts/create_shortcut.py
+   ```
+
+   Em outros sistemas:
 
    ```bash
    streamlit run app.py
@@ -51,6 +57,20 @@ Você precisa do Python 3.11 ou mais novo (testado no 3.11 e no 3.13) e de uma c
 Na primeira vez, o app baixa as Comprehensive Rules e monta o índice de busca, o que leva alguns minutos
 por provedor. Depois confere uma vez por semana se há versão nova e reindexa só o que mudou. Para
 conferir na hora, rode `python scripts/setup_rules.py`.
+
+## No Windows, sem terminal
+
+O atalho **Azorius** da Área de Trabalho abre o app no navegador e deixa um ícone na bandeja, ao lado do
+relógio. O Windows 11 costuma esconder ícones novos atrás da seta **^**; arraste-o para a barra se quiser
+vê-lo sempre.
+
+- **Clique no ícone:** abre o app no navegador. Fechar a aba do navegador não fecha o Azorius, e o acesso externo continua no ar.
+- **Ver registro de erros** (botão direito): o que antes aparecia no terminal, em `data/logs/azorius.log`. O da vez anterior fica ao lado, em `azorius-anterior.log`.
+- **Fechar o Azorius** (botão direito): tira o link do ar e encerra tudo. Se houver uma sala aberta ou uma resposta sendo escrita, pergunta antes.
+- **Se o app parar sozinho,** um aviso aparece e o clique no ícone abre de novo.
+- **Atalho clicado de novo:** volta para o Azorius que já está aberto, sem abrir outro.
+
+Se você mover a pasta do projeto, rode `python scripts/create_shortcut.py` de novo.
 
 ## Juiz
 
@@ -217,6 +237,7 @@ respostas está em `RESPONSE_STYLE`, no `services/llm_engine.py`. O que falta fa
 <summary>O que faz cada arquivo</summary>
 
 - `app.py` — sobe o servidor: junta o portão, as telas e o link público.
+- `azorius.pyw` — abre o app no Windows sem terminal, com ícone na bandeja.
 - `services/` — módulos puros, sem nenhuma importação de Streamlit:
   - `config.py` — validação de provedor/chave (UI ou `.env`).
   - `providers.py` — factory de provedores (LLM + embeddings), ponto único de injeção de dependência.
@@ -247,6 +268,7 @@ respostas está em `RESPONSE_STYLE`, no `services/llm_engine.py`. O que falta fa
   - `dictation.py` — ditado: gravação do microfone em texto, no Groq ou no próprio PC;
     `groq_speech.py` — chamada ao Groq.
   - `owner_login.py` — login e senha do dono, aparelhos conectados e limite de tentativas.
+  - `desktop.py` — sobe e encerra o servidor para a bandeja, guarda o registro e impede abrir duas vezes.
   - `public_link.py` / `funnel.py` — abrem e fecham o link do Tailscale junto com o app.
   - `access.py` — separa quem está no próprio PC de quem chega pelo link.
 - `ui/` — telas, sem lógica de negócio:
@@ -257,7 +279,9 @@ respostas está em `RESPONSE_STYLE`, no `services/llm_engine.py`. O que falta fa
   - `skins.py` / `blocks.py` — cores, fontes, logo e ornamentos dos três visuais e os blocos de tela.
   - `background.py` — esperas curtas (ditado, importação) que sobrevivem à troca de aba.
   - `rules.py` — texto oficial das regras para consulta na tela.
+  - `tray.py` — ícone da bandeja do Windows e o menu dele.
   - `voice.py` / `speech.py` — campo de mensagem com microfone e o botão Ouvir.
+- `scripts/create_shortcut.py` — cria o atalho do Windows na Área de Trabalho.
 - `scripts/setup_rules.py` — download automático do arquivo oficial de Regras Abrangentes (.txt).
 - `scripts/evaluate_judge.py` — roda essa medição (perguntas em `evals/judge_questions.json`).
 - `data/` — regras baixadas e banco vetorial persistente (gerados localmente).

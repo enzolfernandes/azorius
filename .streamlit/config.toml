@@ -2,7 +2,7 @@
 # Streamlit usa antes de o estilo carregar.
 [client]
 toolbarMode = "minimal"
-# Convidados também usam estas telas; o detalhe do erro sai só no terminal.
+# Convidados também usam estas telas; o detalhe do erro sai só no terminal ou no registro da bandeja.
 showErrorDetails = "none"
 
 # Acesso externo só pelo link do Tailscale: nem a rede local alcança a porta.

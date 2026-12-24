@@ -17,8 +17,9 @@ from starlette.requests import HTTPConnection, Request
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from services import access
+from services import access, generation
 from services.config import load_appearance
+from services.desktop import BUSY_PATH
 from services.owner_login import MAX_FIELD_CHARS, SESSION_SECONDS, LoginError
 from services.table_room import CODE_LENGTH, MAX_NAME_CHARS, RoomError
 from ui import skins, visitors
@@ -69,6 +70,8 @@ async def _answer(request: Request, role: str | None) -> Response | None:
         return _sign_out(request)
     if request.method == "POST" and path in (LOGIN_PATH, GUEST_PATH):
         return await _enter(request, path)
+    if path == BUSY_PATH and role == visitors.OWNER:
+        return PlainTextResponse(_busy_with(), headers=_HEADERS)
     if role:
         return None
     if path == "/" and request.method in ("GET", "HEAD"):
@@ -76,6 +79,16 @@ async def _answer(request: Request, role: str | None) -> Response | None:
     if path in (LOGIN_PATH, GUEST_PATH):
         return RedirectResponse("/", 303)
     return PlainTextResponse("Entre pelo endereço principal.", 401, _HEADERS)
+
+
+def _busy_with() -> str:
+    """O que se perde se o app fechar agora."""
+    reasons = []
+    if visitors.ROOM is not None and visitors.ROOM.is_open:
+        reasons.append("Há uma sala aberta na Mesa.")
+    if generation.any_running():
+        reasons.append("Há uma resposta sendo escrita.")
+    return " ".join(reasons)
 
 
 async def _enter(request: Request, path: str) -> Response:
