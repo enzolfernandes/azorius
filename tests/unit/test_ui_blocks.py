@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import itertools
 import re
+from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -167,3 +169,12 @@ def test_every_look_animates_the_mascot_and_the_native_spinner(skin_id):
     # O giro vale para as esperas do app e para o `st.spinner` do Streamlit.
     assert ":is(.az-mascot.spins,[data-testid=stSpinnerIcon])::before{animation:az-spin" in css
     assert "@keyframes az-blink" in css and "@keyframes az-ponder" in css
+
+
+def test_readme_shows_the_animated_mascot():
+    root = Path(__file__).resolve().parents[2]
+    image = re.search(r'<img src="([^"]+)"', (root / "README.md").read_text(encoding="utf-8"))
+    drawing = ElementTree.parse(root / image.group(1)).getroot()
+    assert drawing.tag.endswith("svg")
+    style = next(e.text for e in drawing.iter() if e.tag.endswith("style"))
+    assert "@keyframes blink" in style and "@keyframes look" in style
