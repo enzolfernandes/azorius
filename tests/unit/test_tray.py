@@ -63,8 +63,20 @@ def pages(monkeypatch):
     return opened
 
 
-def make(server):
-    subject = tray.Tray(server, instance=None)
+class FakeStartup:
+    is_on = False
+
+    def turn(self, on):
+        self.is_on = on
+
+
+class FakeInstance:
+    def serve(self, show):
+        pass
+
+
+def make(server, **options):
+    subject = tray.Tray(server, FakeInstance(), FakeStartup(), **options)
     subject._icon = FakeIcon()
     threads = []
 
@@ -122,7 +134,7 @@ def test_failure_to_open_is_announced(pages):
 )
 def test_closing_asks_only_when_something_would_be_lost(pages, monkeypatch, busy, answer, closes):
     asked = []
-    monkeypatch.setattr(tray, "ask_to_close", lambda text: asked.append(text) or answer)
+    monkeypatch.setattr(tray, "ask_to_stop", lambda text, action: asked.append(text) or answer)
     server = FakeServer(busy=busy)
     subject = make(server)
     subject.show()
@@ -135,3 +147,86 @@ def test_closing_asks_only_when_something_would_be_lost(pages, monkeypatch, busy
     server.crash()
     subject.settle()
     assert "O Azorius parou." not in subject._icon.notes or not closes
+
+
+def test_restart_keeps_quiet_and_does_not_open_another_tab(pages):
+    server = FakeServer()
+    subject = make(server)
+    subject.show()
+    wait_for(lambda: pages)
+    subject.restart()
+    wait_for(lambda: subject._icon.title == "Azorius")
+    assert server.starts == 2 and len(pages) == 1
+    assert "O Azorius parou." not in subject._icon.notes
+    # Depois de reiniciar, uma queda de verdade ainda vira aviso.
+    server.crash()
+    subject.settle()
+    assert subject._icon.notes[-1] == "O Azorius parou."
+
+
+def test_restart_also_opens_a_stopped_server(pages):
+    server = FakeServer()
+    subject = make(server)
+    subject.restart()
+    wait_for(lambda: subject._icon.title == "Azorius")
+    assert server.starts == 1
+    server.crash()
+
+
+def test_giving_up_the_restart_keeps_the_server(pages, monkeypatch):
+    monkeypatch.setattr(tray, "ask_to_stop", lambda text, action: False)
+    server = FakeServer(busy="Há uma sala.")
+    subject = make(server)
+    subject.show()
+    wait_for(lambda: pages)
+    subject.restart()
+    assert server.starts == 1 and server.is_running and not subject._icon.stopped
+    server.crash()
+
+
+def test_clicking_during_the_restart_opens_the_browser_later(pages):
+    server = FakeServer()
+    subject = make(server)
+    subject.show()
+    wait_for(lambda: pages)
+    stop = server.crash
+    server.stop = lambda: (subject.show(), stop())
+    subject.restart()
+    wait_for(lambda: len(pages) == 2)
+    assert server.starts == 2
+    server.crash()
+
+
+def test_starting_with_windows_leaves_the_browser_alone(pages):
+    server = FakeServer()
+    subject = make(server, browse=False)
+    subject._begin(subject._icon)
+    wait_for(lambda: subject._icon.title == "Azorius")
+    assert server.starts == 1 and not pages and not subject._icon.notes
+    subject.show()
+    assert pages == [server.address]
+    server.crash()
+
+
+def test_menu_switches_the_windows_startup(pages):
+    subject = make(FakeServer())
+    items = {item.text: item for item in subject._menu().items}
+    assert list(items) == [
+        "Abrir o Azorius",
+        "Reiniciar o servidor",
+        "Ver registro de erros",
+        "- - - -",
+        "Iniciar com o Windows",
+        "Fechar o Azorius",
+    ]
+    switch = items["Iniciar com o Windows"]
+    assert switch.checked is False
+    switch(subject._icon)
+    assert switch.checked is True
+
+    def refuse(on):
+        raise OSError("sem permissão")
+
+    subject._startup.turn = refuse
+    switch(subject._icon)
+    assert "não deixou" in subject._icon.notes[-1]

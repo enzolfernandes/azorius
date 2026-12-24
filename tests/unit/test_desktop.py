@@ -54,6 +54,15 @@ def test_server_opens_reports_and_closes_cleanly(server, log_file):
     assert "Azorius aberto em" in log and "subiu com acentuação" in log and "fechou direito" in log
 
 
+def test_restart_keeps_the_address_for_open_tabs(server):
+    server.start()
+    assert server.wait_ready()
+    address = server.address
+    server.stop()
+    server.start()
+    assert server.wait_ready() and server.address == address
+
+
 def test_server_dies_with_the_tray(tmp_path):
     """Se o ícone cair de forma brusca, o servidor não fica órfão."""
     tray = (

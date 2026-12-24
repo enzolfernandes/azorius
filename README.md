@@ -65,12 +65,15 @@ relógio. O Windows costuma esconder ícones novos atrás da seta **^**; arraste
 sempre.
 
 - **Clique no ícone:** abre o app no navegador. Fechar a aba do navegador não fecha o Azorius, e o acesso externo continua no ar.
+- **Reiniciar o servidor** (botão direito): fecha e abre só o servidor, no mesmo endereço, e relê o `.env`. As abas abertas se reconectam. Salas e respostas em andamento se perdem, e ele pergunta antes.
 - **Ver registro de erros** (botão direito): o que antes aparecia no terminal, em `data/logs/azorius.log`. O da vez anterior fica ao lado, em `azorius-anterior.log`.
+- **Iniciar com o Windows** (botão direito): vem desligado. Ligado, o Azorius sobe com o computador, só com o ícone, sem abrir o navegador; o link público volta junto se estava ligado.
 - **Fechar o Azorius** (botão direito): tira o link do ar e encerra tudo. Se houver uma sala aberta ou uma resposta sendo escrita, pergunta antes.
 - **Se o app parar sozinho,** um aviso aparece e o clique no ícone abre de novo.
 - **Atalho clicado de novo:** volta para o Azorius que já está aberto, sem abrir outro.
 
-Se você mover a pasta do projeto, rode `python scripts/create_shortcut.py` de novo.
+Se você mover a pasta do projeto, rode `python scripts/create_shortcut.py` de novo e ligue
+**Iniciar com o Windows** outra vez.
 
 ## Juiz
 
@@ -269,6 +272,7 @@ respostas está em `RESPONSE_STYLE`, no `services/llm_engine.py`. O que falta fa
     `groq_speech.py` — chamada ao Groq.
   - `owner_login.py` — login e senha do dono, aparelhos conectados e limite de tentativas.
   - `desktop.py` — sobe e encerra o servidor para a bandeja, guarda o registro e impede abrir duas vezes.
+  - `startup.py` — liga e desliga a abertura junto com o Windows.
   - `public_link.py` / `funnel.py` — abrem e fecham o link do Tailscale junto com o app.
   - `access.py` — separa quem está no próprio PC de quem chega pelo link.
 - `ui/` — telas, sem lógica de negócio:

@@ -65,6 +65,9 @@ def start_log(log_file: Path = LOG_FILE) -> None:
 def _free_port() -> int:
     for port in range(FIRST_PORT, FIRST_PORT + 100):
         with socket.socket() as probe:
+            if sys.platform != "win32":
+                # Sem isto, a porta que acabou de fechar parece ocupada por um minuto.
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 probe.bind(("127.0.0.1", port))
             except OSError:
