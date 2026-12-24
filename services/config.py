@@ -16,6 +16,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .i18n import t
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 RULES_FILE = DATA_DIR / "MagicCompRules.txt"
@@ -68,17 +70,23 @@ def _key_var_for(provider: str) -> str:
     return _PROVIDER_KEY_VARS[provider]
 
 
+def _invalid_provider(provider: str) -> str:
+    return t(
+        "Provedor inválido: '{provider}'. Use um de: {options}.",
+        provider=provider,
+        options=", ".join(VALID_PROVIDERS),
+    )
+
+
 def settings_from_values(provider: str, api_key: str) -> Settings:
     """Valida provedor + chave e devolve Settings imutável."""
     normalized = provider.strip().lower()
     if normalized not in VALID_PROVIDERS:
-        raise ConfigError(
-            f"Provedor inválido: '{provider}'. Use um de: {', '.join(VALID_PROVIDERS)}."
-        )
+        raise ConfigError(_invalid_provider(provider))
     key = api_key.strip()
     if not key:
         raise ConfigError(
-            f"Chave de API não informada (obrigatória para provedor={normalized})."
+            t("Chave de API não informada (obrigatória para provedor={provider}).", provider=normalized)
         )
     return Settings(llm_provider=normalized, api_key=key)
 
@@ -117,7 +125,8 @@ def _read_ui_settings_file() -> dict:
 def _write_ui_settings(**changes) -> None:
     """Atualiza só o que mudou; chaves gravadas por versões antigas saem aqui."""
     data = {**_read_ui_settings_file(), **changes}
-    allowed = {k: data[k] for k in ("llm_provider", "skin", "skin_modes") if k in data}
+    kept = ("llm_provider", "skin", "skin_modes", "language")
+    allowed = {k: data[k] for k in kept if k in data}
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     UI_SETTINGS_FILE.write_text(json.dumps(allowed, indent=2) + "\n", encoding="utf-8")
 
@@ -141,9 +150,7 @@ def save_ui_settings(provider: str) -> Path:
     """Persiste o provedor ativo. Chave de API nunca vai para o disco."""
     normalized = provider.strip().lower()
     if normalized not in VALID_PROVIDERS:
-        raise ConfigError(
-            f"Provedor inválido: '{provider}'. Use um de: {', '.join(VALID_PROVIDERS)}."
-        )
+        raise ConfigError(_invalid_provider(provider))
     _write_ui_settings(llm_provider=normalized)
     return UI_SETTINGS_FILE
 
@@ -159,6 +166,11 @@ def save_appearance(skin: str, modes: dict) -> None:
     _write_ui_settings(skin=skin, skin_modes=modes)
 
 
+def save_language(language: str) -> None:
+    """Idioma do dono, lido por `i18n.saved()`. Convidado escolhe o dele na entrada."""
+    _write_ui_settings(language=language)
+
+
 def load_settings() -> Settings:
     """Lê e valida preferências UI / .env (uso solo / scripts)."""
     provider, api_key = load_ui_defaults()
@@ -167,6 +179,10 @@ def load_settings() -> Settings:
     except ConfigError as exc:
         key_var = _key_var_for(provider)
         raise ConfigError(
-            f"Chave de API ausente para provedor={provider} "
-            f"(informe em Ajustes ou defina {key_var} no .env)."
+            t(
+                "Chave de API ausente para provedor={provider} "
+                "(informe em Ajustes ou defina {key_var} no .env).",
+                provider=provider,
+                key_var=key_var,
+            )
         ) from exc

@@ -14,6 +14,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from services.config import DATA_DIR
+from services.i18n import mark, t
 
 CONVERSATIONS_DIR = DATA_DIR / "conversations"
 
@@ -21,7 +22,9 @@ MODE_JUDGE = "judge"
 MODE_DECKBUILDER = "deckbuilder"
 MODE_TABLE = "table"
 
-UNTITLED = "Nova conversa"
+# Fica gravado assim no arquivo; a lista mostra no idioma de quem olha.
+UNTITLED = mark("Nova conversa")
+_NAMELESS = mark("Conversa")
 
 # A tela e as gerações em segundo plano mexem nos mesmos arquivos.
 _lock = threading.RLock()
@@ -142,7 +145,7 @@ def load_conversation(conversation_id: str) -> Conversation | None:
     return Conversation(
         id=data.get("id", conversation_id),
         mode=data.get("mode", MODE_JUDGE),
-        title=data.get("title", "Conversa"),
+        title=data.get("title", _NAMELESS),
         messages=list(data.get("messages") or []),
         card_history=cards,
         assembled_deck=deck,
@@ -176,15 +179,15 @@ def age_label(updated_at: str, today: date | None = None) -> str:
     try:
         day = datetime.fromisoformat(updated_at).astimezone().date()
     except ValueError:
-        return "Mais antigas"
+        return t("Mais antigas")
     days = ((today or date.today()) - day).days
     if days <= 0:
-        return "Hoje"
+        return t("Hoje")
     if days == 1:
-        return "Ontem"
+        return t("Ontem")
     if days <= 7:
-        return "Últimos 7 dias"
-    return "Últimos 30 dias" if days <= 30 else "Mais antigas"
+        return t("Últimos 7 dias")
+    return t("Últimos 30 dias") if days <= 30 else t("Mais antigas")
 
 
 def delete_conversation(conversation_id: str) -> bool:
@@ -196,7 +199,13 @@ def delete_conversation(conversation_id: str) -> bool:
     return True
 
 
-def title_from_messages(messages: list[dict], fallback: str = "Conversa") -> str:
+def shown_title(conversation: Conversation) -> str:
+    """Título para a tela: só o que o app deu é traduzido, não o que a pessoa escreveu."""
+    title = conversation.title or _NAMELESS
+    return t(title) if title in (UNTITLED, _NAMELESS) else title
+
+
+def title_from_messages(messages: list[dict], fallback: str = _NAMELESS) -> str:
     for msg in messages:
         if msg.get("role") == "user" and msg.get("content"):
             text = str(msg["content"]).strip().replace("\n", " ")

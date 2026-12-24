@@ -16,6 +16,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from .i18n import t
+
 MIN_PASSWORD_CHARS = 10
 MAX_FIELD_CHARS = 200
 SESSION_SECONDS = 30 * 24 * 3600
@@ -97,13 +99,15 @@ class OwnerLogin:
         """Define ou troca o login e desconecta todos os aparelhos."""
         user = user.strip()
         if not user:
-            raise LoginError("Escolha um login.")
+            raise LoginError(t("Escolha um login."))
         if len(password) < MIN_PASSWORD_CHARS:
-            raise LoginError(f"Use uma senha de pelo menos {MIN_PASSWORD_CHARS} caracteres.")
+            raise LoginError(
+                t("Use uma senha de pelo menos {count} caracteres.", count=MIN_PASSWORD_CHARS)
+            )
         if len(user) > MAX_FIELD_CHARS or len(password) > MAX_FIELD_CHARS:
-            raise LoginError(f"Use até {MAX_FIELD_CHARS} caracteres.")
+            raise LoginError(t("Use até {count} caracteres.", count=MAX_FIELD_CHARS))
         if _normalize(password) == _normalize(user):
-            raise LoginError("A senha não pode ser igual ao login.")
+            raise LoginError(t("A senha não pode ser igual ao login."))
         salt = secrets.token_hex(16)
         with self._lock:
             self._data = {
@@ -122,12 +126,14 @@ class OwnerLogin:
         attempt = (self._clock(), address)
         with self._lock:
             if not self._data:
-                raise LoginError("O administrador ainda não definiu uma senha no computador.")
+                raise LoginError(
+                    t("O administrador ainda não definiu uma senha no computador.")
+                )
             recent = self._clock() - ATTEMPT_WINDOW
             self._failures = [f for f in self._failures if f[0] > recent]
             mine = sum(who == address for _, who in self._failures)
             if mine >= MAX_FAILURES_PER_ADDRESS or len(self._failures) >= MAX_FAILURES_TOTAL:
-                raise LoginError("Muitas tentativas erradas. Espere 10 minutos.")
+                raise LoginError(t("Muitas tentativas erradas. Espere 10 minutos."))
             # Conta antes de conferir: pedidos simultâneos não furam o limite.
             self._failures.append(attempt)
             data = self._data
@@ -139,11 +145,11 @@ class OwnerLogin:
             _normalize(user).encode(), _normalize(data["user"]).encode()
         )
         if not (right_user and right_password):
-            raise LoginError("Login ou senha errados.")
+            raise LoginError(t("Login ou senha errados."))
         token = secrets.token_urlsafe(32)
         with self._lock:
             if self._data is not data:
-                raise LoginError("A senha acabou de mudar. Tente de novo.")
+                raise LoginError(t("A senha acabou de mudar. Tente de novo."))
             if attempt in self._failures:
                 self._failures.remove(attempt)
             now = self._clock()

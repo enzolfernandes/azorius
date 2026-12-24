@@ -14,6 +14,7 @@ import streamlit as st
 from services.card_preview import popover_ids
 from services.config import load_appearance
 from services.conversations import Conversation
+from services.i18n import mark, t
 from services.mana_symbols import MANA_SYMBOL_CSS
 from services.table_history import host_of, saved_exchanges
 from services.table_judge import CARD_MENTION
@@ -26,11 +27,11 @@ from services.table_room import (
     Room,
     RoomError,
 )
-from ui import blocks, skins, visitors, voice
+from ui import blocks, language, skins, visitors, voice
 from ui.rules import official_rules
 
 REFRESH_SECONDS = 2
-JUDGE_NAME = "Juiz"
+JUDGE_NAME = mark("Juiz")
 
 
 def _look() -> tuple[str, str]:
@@ -49,22 +50,27 @@ def _render_top(note: str) -> None:
         horizontal_alignment="distribute",
     ):
         st.html('<div class="az-brand">Azorius</div>')
-        st.html(f'<div class="az-room">{note} · <a href="/sair" target="_self">Sair</a></div>')
+        # Cada convidado escolhe o próprio idioma; o do administrador não muda.
+        address, other = language.switch_link()
+        st.html(
+            f'<div class="az-room">{note} · <a href="{address}" target="_self">{other}</a>'
+            f' · <a href="/sair" target="_self">{t("Sair")}</a></div>'
+        )
 
 
 def _render_end(text: str) -> None:
-    _render_top("Juiz de mesa")
+    _render_top(t("Juiz de mesa"))
     st.info(text)
-    st.html('<a href="/sair" target="_self">Voltar à entrada</a>')
+    st.html(f'<a href="/sair" target="_self">{t("Voltar à entrada")}</a>')
 
 
 def render_as_guest() -> None:
     """Página inteira do convidado."""
     room = visitors.ROOM
     if room is None or not room.is_open:
-        _render_end("A sala fechou.")
+        _render_end(t("A sala fechou."))
         return
-    _render_top(f"Sala <b>{room.code}</b>")
+    _render_top(t("Sala <b>{code}</b>", code=room.code))
     voice.enable_reading()
     _render_chat(room, visitors.guest_token(), is_host=False)
 
@@ -78,7 +84,7 @@ def render_as_host(room: Room) -> None:
 
 def render_signed_out() -> None:
     """A senha mudou, o acesso venceu ou outra sala abriu com esta aba ainda aberta."""
-    _render_end("Seu acesso terminou. Entre de novo para continuar.")
+    _render_end(t("Seu acesso terminou. Entre de novo para continuar."))
 
 
 def render_saved(conversation: Conversation) -> None:
@@ -103,7 +109,7 @@ def _render_chat(room: Room, token: str, *, is_host: bool) -> None:
 
     with st.container(key="az-entrada"):
         voice.chat_box(
-            "Pergunte ao juiz",
+            t("Pergunte ao juiz"),
             key="table_question",
             card_names=[c["name"] for e in reversed(room.exchanges()) for c in e.cards],
             max_chars=MAX_QUESTION_CHARS,
@@ -119,21 +125,29 @@ def _live_chat(room: Room, token: str, is_host: bool) -> None:
     if not room.is_open or not room.touch(token) or changed_look or signed_out:
         st.rerun()
     st.caption(
-        f"Na sala: {_plain(', '.join(room.people()))} · "
-        f"Perguntas restantes: {room.questions_left}"
+        t(
+            "Na sala: {people} · Perguntas restantes: {left}",
+            people=_plain(", ".join(room.people())),
+            left=room.questions_left,
+        )
     )
     if is_host and room.is_locked:
         st.warning(
-            "Alguém errou o código vezes demais e a entrada foi trancada. Quem já está "
-            "dentro continua; para receber mais gente, encerre e abra outra sala."
+            t(
+                "Alguém errou o código vezes demais e a entrada foi trancada. Quem já está "
+                "dentro continua; para receber mais gente, encerre e abra outra sala."
+            )
         )
     exchanges = room.exchanges()
     if not exchanges:
         st.html(
             blocks.empty(
-                "Qual é a dúvida?",
-                "Todos aqui veem as mesmas perguntas e respostas, e elas ficam salvas para quem "
-                "abriu a sala. Cite as cartas pelo nome. "
+                t("Qual é a dúvida?"),
+                t(
+                    "Todos aqui veem as mesmas perguntas e respostas, e elas ficam salvas para "
+                    "quem abriu a sala. Cite as cartas pelo nome."
+                )
+                + " "
                 + voice.privacy_note(),
             )
         )
@@ -187,28 +201,35 @@ def _render_exchange(
     st.html(f'<div class="az-anchor" id="{_anchor(index)}">{question}</div>')
     answer = _without_brackets(exchange.answer)
     if exchange.status == WAITING:
-        st.caption("Na fila.")
+        st.caption(t("Na fila."))
     elif exchange.status == FAILED:
-        again = " Mande a pergunta de novo." if is_live else ""
-        st.error(f"O juiz não conseguiu responder.{again}")
+        failed = t("O juiz não conseguiu responder.")
+        st.error(f"{failed} {t('Mande a pergunta de novo.')}" if is_live else failed)
     elif not answer:
-        st.caption("O juiz está consultando as regras...")
+        st.caption(t("O juiz está consultando as regras..."))
     elif exchange.status == ANSWERING:
-        draft = blocks.judge_draft(answer, popover_ids(f"mesa{index}"), author=JUDGE_NAME)
+        draft = blocks.judge_draft(answer, popover_ids(f"mesa{index}"), author=t(JUDGE_NAME))
         # Só com a palavra de abertura ainda não há o que mostrar.
         if draft:
             st.html(draft)
-        st.caption("Escrevendo...")
+        st.caption(t("Escrevendo..."))
     else:
         rules, _ = official_rules()
         st.html(
             blocks.judge_answer(
-                answer, exchange.cards, rules, popover_ids(f"mesa{index}"), author=JUDGE_NAME
+                answer,
+                exchange.cards,
+                rules,
+                popover_ids(f"mesa{index}"),
+                author=t(JUDGE_NAME),
+                language=exchange.lang,
             )
         )
     if exchange.warnings and exchange.status != FAILED:
-        st.caption("O juiz teve dificuldade para achar cartas ou regras; confira a resposta.")
+        st.caption(
+            t("O juiz teve dificuldade para achar cartas ou regras; confira a resposta.")
+        )
     # O detalhe do erro pode trazer pedaços da chave: só o dono vê.
     if is_host:
         for warning in exchange.warnings:
-            st.caption(f"Detalhe, só para você: {_plain(warning)}")
+            st.caption(t("Detalhe, só para você: {detail}", detail=_plain(warning)))

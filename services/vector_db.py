@@ -14,6 +14,7 @@ from pathlib import Path
 import chromadb
 
 from .config import CHROMA_DIR, RULES_FILE
+from .i18n import t
 from .rules_setup import RulesDownloadError, ensure_rules_file
 
 COLLECTION_NAME = "mtg_comprehensive_rules"
@@ -138,15 +139,19 @@ def initialize_db(
         if collection.count() > 0:
             return collection
         raise VectorDBError(
-            f"Arquivo de regras não encontrado em {rules_path} e o download "
-            f"automático falhou: {exc}. Execute 'python scripts/setup_rules.py' "
-            "ou baixe o .txt em https://magic.wizards.com/en/rules."
+            t(
+                "Arquivo de regras não encontrado em {path} e o download "
+                "automático falhou: {error}. Execute 'python scripts/setup_rules.py' "
+                "ou baixe o .txt em https://magic.wizards.com/en/rules.",
+                path=rules_path,
+                error=exc,
+            )
         ) from exc
 
     rules_text = rules_path.read_text(encoding="utf-8")
     chunks = parse_rules_chunks(rules_text)
     if not chunks:
-        raise VectorDBError("Nenhuma regra encontrada no arquivo — formato inesperado.")
+        raise VectorDBError(t("Nenhuma regra encontrada no arquivo: formato inesperado."))
 
     wanted = {
         piece_id: (text, {"rule_number": chunk["rule_number"], "title": chunk["title"]})
@@ -169,9 +174,11 @@ def initialize_db(
         metas = [wanted[piece_id][1] for piece_id in batch]
         try:
             # O título da seção dá contexto a sub-regras curtas.
-            embeddings = embed_fn([f"{m['title']}: {t}" for t, m in zip(texts, metas)])
+            embeddings = embed_fn([f"{m['title']}: {text}" for text, m in zip(texts, metas)])
         except Exception as exc:
-            raise VectorDBError(f"Falha ao gerar embeddings das regras: {exc}") from exc
+            raise VectorDBError(
+                t("Falha ao gerar embeddings das regras: {error}", error=exc)
+            ) from exc
         collection.upsert(ids=batch, documents=texts, embeddings=embeddings, metadatas=metas)
 
     removed = sorted(existing.keys() - wanted.keys())
@@ -212,7 +219,7 @@ def query_rules(
             where={"rule_number": {"$in": rules}}, include=["documents", "metadatas"]
         )
     except Exception as exc:
-        raise VectorDBError(f"Falha na consulta ao banco vetorial: {exc}") from exc
+        raise VectorDBError(t("Falha na consulta ao banco vetorial: {error}", error=exc)) from exc
 
     texts: dict[str, list[str]] = {}
     # A ordem dos números ("601.2", "601.2a", "601.2b") é a do documento.

@@ -9,7 +9,9 @@ import time
 
 import requests
 
+from services import i18n
 from services.config import groq_key
+from services.i18n import mark, t
 
 URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 MODEL = "whisper-large-v3"
@@ -17,7 +19,8 @@ TIMEOUT = (5, 30)
 DEFAULT_PAUSE = 60
 
 _paused_until = 0.0
-_problem = ""
+# Texto em português e seus campos: quem lê o aviso pode usar outro idioma.
+_problem: tuple[str, dict] | None = None
 
 
 def is_configured() -> bool:
@@ -30,7 +33,7 @@ def is_available() -> bool:
 
 def problem() -> str:
     """Por que o último ditado não passou pelo Groq; vazio se deu certo."""
-    return _problem
+    return t(_problem[0], **_problem[1]) if _problem else ""
 
 
 def _pause_seconds(response: requests.Response) -> float:
@@ -49,21 +52,26 @@ def transcribe(wav: bytes, context: str) -> str | None:
             URL,
             headers={"Authorization": f"Bearer {groq_key()}"},
             files={"file": ("ditado.wav", wav, "audio/wav")},
-            data={"model": MODEL, "language": "pt", "temperature": "0", "prompt": context},
+            data={
+                "model": MODEL,
+                "language": i18n.current(),
+                "temperature": "0",
+                "prompt": context,
+            },
             timeout=TIMEOUT,
         )
         if response.ok:
             text = str(response.json()["text"]).strip()
-            _problem = ""
+            _problem = None
             return text
     except (requests.RequestException, ValueError, KeyError, TypeError):
-        _problem = "sem resposta do Groq"
+        _problem = (mark("sem resposta do Groq"), {})
         return None
     if response.status_code == 429:
         _paused_until = time.monotonic() + _pause_seconds(response)
-        _problem = "limite gratuito atingido"
+        _problem = (mark("limite gratuito atingido"), {})
     elif response.status_code in (401, 403):
-        _problem = "chave recusada pelo Groq"
+        _problem = (mark("chave recusada pelo Groq"), {})
     else:
-        _problem = f"erro {response.status_code} no Groq"
+        _problem = (mark("erro {status} no Groq"), {"status": response.status_code})
     return None

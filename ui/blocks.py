@@ -16,12 +16,16 @@ from services.card_preview import (
     linkify_inline,
     linkify_known_cards,
 )
+from services.i18n import t
 from services.mana_symbols import replace_mana_symbols_escaped
 from ui import speech
 
-# O prompt do juiz manda abrir toda resposta com esta palavra, para conferência.
-_OPENING = re.compile(r"^\s*Planinauta\s*,\s*", re.IGNORECASE)
-_SHORT_ANSWER = re.compile(r"^(sim|não|depende)\s*[,.:;!]\s*", re.IGNORECASE)
+# O prompt do juiz manda abrir toda resposta com esta palavra, para conferência. Nos dois
+# idiomas: a conversa fica no idioma em que foi escrita (ver `_JUDGE_WORDS` em llm_engine).
+_OPENING = re.compile(r"^\s*(?:Planinauta|Planeswalker)\s*,\s*", re.IGNORECASE)
+_SHORT_ANSWER = re.compile(
+    r"^(sim|não|depende|yes|no|it depends)\s*[,.:;!]\s*", re.IGNORECASE
+)
 _SENTENCE = re.compile(r"^(.+?[.!?])(?=\s|$)")
 MAX_VERDICT_CHARS = 240
 STRIP_CARDS = 4
@@ -105,11 +109,12 @@ def card_history(cards: list[dict], ids: Iterator[str], *, beside: bool = True) 
     pictures = "".join(_picture(c["name"], c.get("image_url"), ids) for c in cards)
     return (
         f'<div class="az-history{" beside" if beside else ""}">'
-        f'<button type="button" popovertarget="{target}">Cartas ({len(cards)})</button>'
+        f'<button type="button" popovertarget="{target}">'
+        f'{t("Cartas ({count})", count=len(cards))}</button>'
         f'<div class="az-drawer" id="{target}" popover="auto" '
-        f'role="group" aria-label="Cartas consultadas">{pictures}'
+        f'role="group" aria-label="{t("Cartas consultadas")}">{pictures}'
         f'<button type="button" class="az-close" popovertarget="{target}" '
-        'popovertargetaction="hide">Fechar</button></div></div>'
+        f'popovertargetaction="hide">{t("Fechar")}</button></div></div>'
     )
 
 
@@ -151,7 +156,7 @@ def card_grid(cards: list[dict], ids: Iterator[str]) -> str:
     if not cards:
         return ""
     rest = cards[GRID_CARDS:]
-    more = _folded(f"Mais {len(rest)} cartas", grid(rest)) if rest else ""
+    more = _folded(t("Mais {count} cartas", count=len(rest)), grid(rest)) if rest else ""
     return grid(cards[:GRID_CARDS]) + more
 
 
@@ -168,13 +173,17 @@ def swap_rows(swaps: list[dict[str, str]], images: dict[str, str], ids: Iterator
         return (
             f'<div class="az-swap"><div class="out">{_picture(out, images.get(out.lower()), ids)}</div>'
             f'<div>{_picture(new, images.get(new.lower()), ids)}</div>'
-            f"<p><span>Sai</span> <s>{html.escape(out)}</s>{why_out}"
-            f"<span>Entra</span> <b>{html.escape(new)}</b>{why_in}</p></div>"
+            f"<p><span>{t('Sai')}</span> <s>{html.escape(out)}</s>{why_out}"
+            f"<span>{t('Entra')}</span> <b>{html.escape(new)}</b>{why_in}</p></div>"
         )
 
     rest = swaps[VISIBLE_SWAPS:]
     shown = "".join(map(row, swaps[:VISIBLE_SWAPS]))
-    more = _folded(f"Mais {len(rest)} trocas", "".join(map(row, rest))) if rest else ""
+    more = (
+        _folded(t("Mais {count} trocas", count=len(rest)), "".join(map(row, rest)))
+        if rest
+        else ""
+    )
     return f'<div class="az-swaps">{shown}{more}</div>'
 
 
@@ -193,21 +202,27 @@ def judge_answer(
     ids: Iterator[str],
     *,
     author: str = "",
+    language: str | None = None,
 ) -> str:
-    """Balão do juiz: veredito e cartas à vista; a explicação abre no toque."""
+    """Balão do juiz: veredito e cartas à vista; a explicação abre no toque.
+
+    `language` é o idioma em que a resposta foi escrita, para a leitura em voz alta.
+    """
     word, sentence, rest = split_verdict(answer)
     strip = card_strip(cards, ids)
     if not (word or sentence):
         body = linkify_known_cards(rest, cards, rules, ids)
-        return _judge_bubble(strip + body + speech.button(rest), author)
+        return _judge_bubble(strip + body + speech.button(rest, language=language), author)
     verdict = f"{word}. {sentence}" if word else sentence
-    top = _verdict(word, sentence, strip, ids) + speech.button(verdict, rest)
-    more = _folded("Explicação", linkify_known_cards(rest, cards, rules, ids)) if rest else ""
+    top = _verdict(word, sentence, strip, ids) + speech.button(verdict, rest, language=language)
+    more = (
+        _folded(t("Explicação"), linkify_known_cards(rest, cards, rules, ids)) if rest else ""
+    )
     return _judge_bubble(top + more, author)
 
 
 def folded_list(body: str) -> str:
-    return _folded("Listas e preços", body)
+    return _folded(t("Listas e preços"), body)
 
 
 def judge_draft(answer: str, ids: Iterator[str], *, author: str = "") -> str:
@@ -241,17 +256,21 @@ def estimate_note(rows: list[dict]) -> str:
     estimated = sum(1 for r in rows if r.get("estimated"))
     if not estimated:
         return ""
-    return f"{estimated} preço(s) são estimativas, porque a LigaMagic não informou o valor real."
+    return t(
+        "{count} preço(s) são estimativas, porque a LigaMagic não informou o valor real.",
+        count=estimated,
+    )
 
 
 def list_total(rows: list[dict]) -> str:
     """Total de uma lista, com o que ficou de fora ou é estimado."""
     total = sum(r["line_brl"] or 0 for r in rows)
     missing = sum(r["line_brl"] is None for r in rows)
-    notes = [f"{missing} carta(s) sem preço, fora do total."] if missing else []
+    notes = [t("{count} carta(s) sem preço, fora do total.", count=missing)] if missing else []
     notes += [estimate_note(rows)] if estimate_note(rows) else []
     small = f"<small>{' '.join(notes)}</small>" if notes else ""
-    return f'<p class="az-total">Total desta lista: {format_brl_label(total)}{small}</p>'
+    shown = t("Total desta lista: {total}", total=format_brl_label(total))
+    return f'<p class="az-total">{shown}{small}</p>'
 
 
 def _section_title(title: str, rows: list[dict]) -> str:
@@ -297,17 +316,19 @@ def deck_piles(sections: list[tuple[str, list[dict]]], ids: Iterator[str]) -> st
 
 
 def deck_header(commander: dict | None, *, cards: int, total: float, missing: int, ids: Iterator[str]) -> str:
-    title = html.escape(commander["name"]) if commander else "Seu deck"
+    title = html.escape(commander["name"]) if commander else t("Seu deck")
     art = ""
     if commander and commander.get("image_url"):
         url = html.escape(commander["image_url"], quote=True)
         art = card_html(
             commander["name"], commander["image_url"], ids, face=f'<img src="{url}" alt="{title}">'
         )
-    unpriced = f"<p>{missing} sem preço</p>" if missing else ""
+    unpriced = f"<p>{t('{count} sem preço', count=missing)}</p>" if missing else ""
+    count = t("{count} de 100 cartas", count=cards)
+    price = t("{total} no total", total=format_brl_label(total))
     return (
-        f'<div class="az-head">{art}<div><h1>{title}</h1><p>{cards} de 100 cartas</p>'
-        f"<p>{format_brl_label(total)} no total</p>{unpriced}</div></div>"
+        f'<div class="az-head">{art}<div><h1>{title}</h1><p>{count}</p>'
+        f"<p>{price}</p>{unpriced}</div></div>"
     )
 
 
@@ -326,7 +347,7 @@ def mana_curve(rows: list[dict]) -> str:
         f"<span>{'7+' if cost == 7 else cost}</span></div>"
         for cost, n in enumerate(counts[first:], first)
     )
-    return f'<div class="az-curve" role="img" aria-label="Curva de mana">{bars}</div>'
+    return f'<div class="az-curve" role="img" aria-label="{t("Curva de mana")}">{bars}</div>'
 
 
 def progress(text: str) -> str:

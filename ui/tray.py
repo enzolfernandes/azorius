@@ -16,7 +16,8 @@ from pathlib import Path
 import pystray
 from PIL import Image
 
-from services import desktop
+from services import desktop, i18n
+from services.i18n import mark, t
 from services.startup import QUIET, WindowsStartup
 
 ICON = Path(__file__).with_name("icon.png")
@@ -27,11 +28,19 @@ _ASK = 0x4 | 0x30 | 0x100 | 0x10000 | 0x40000
 _YES = 6
 
 
-CLOSING, RESTARTING = "fechando", "reiniciando"
+CLOSING, RESTARTING = mark("fechando"), mark("reiniciando")
+# A bandeja não tem sessão: fala o idioma que o administrador salvou nos Ajustes.
+LANGUAGE_CHECK_SECONDS = 3
 
 
 def ask_to_stop(busy: str, action: str) -> bool:
-    text = f"{busy}\n\n{action} agora interrompe isso. Continuar mesmo assim?"
+    """`action`: CLOSING ou RESTARTING."""
+    question = (
+        t("Fechar o Azorius agora interrompe isso. Continuar mesmo assim?")
+        if action == CLOSING
+        else t("Reiniciar o servidor agora interrompe isso. Continuar mesmo assim?")
+    )
+    text = f"{busy}\n\n{question}"
     return ctypes.windll.user32.MessageBoxW(None, text, "Azorius", _ASK) == _YES
 
 
@@ -54,6 +63,7 @@ class Tray:
         # Muda a cada parada pedida pela pessoa; só a queda de verdade vira aviso.
         self._stops = 0
         self._browse_when_ready = False
+        self._gone = threading.Event()
         self._icon = pystray.Icon("azorius", Image.open(ICON), "Azorius", self._menu())
         # O pystray responde 0 a toda mensagem que não conhece, e aqui 0 quer dizer
         # "não deixe o Windows desligar".
@@ -63,17 +73,18 @@ class Tray:
     def _menu(self) -> pystray.Menu:
         item, line = pystray.MenuItem, pystray.Menu.SEPARATOR
         return pystray.Menu(
-            item("Abrir o Azorius", lambda: self.show(), default=True),
-            item("Reiniciar o servidor", lambda: self._in_background(self.restart)),
-            item("Ver registro de erros", lambda: self._show_log()),
+            # Os textos são lidos a cada montagem do menu, para acompanhar o idioma.
+            item(lambda _: t("Abrir o Azorius"), lambda: self.show(), default=True),
+            item(lambda _: t("Reiniciar o servidor"), lambda: self._in_background(self.restart)),
+            item(lambda _: t("Ver registro de erros"), lambda: self._show_log()),
             line,
             item(
-                "Iniciar com o Windows",
+                lambda _: t("Iniciar com o Windows"),
                 lambda: self.toggle_startup(),
                 checked=lambda _: self._startup.is_on,
             ),
             line,
-            item("Fechar o Azorius", lambda: self._in_background(self.close)),
+            item(lambda _: t("Fechar o Azorius"), lambda: self._in_background(self.close)),
         )
 
     def run(self) -> None:
@@ -83,12 +94,21 @@ class Tray:
     def _begin(self, icon: pystray.Icon) -> None:
         icon.visible = True
         self._in_background(self._instance.serve, self.show)
+        self._in_background(self._follow_language)
         if self._browse_at_first:
             self.show()
             return
         with self._lock:
             if not self._server.is_running:
                 self._start()
+
+    def _follow_language(self) -> None:
+        """Refaz o menu quando o idioma muda nos Ajustes."""
+        shown = i18n.saved()
+        while not self._gone.wait(LANGUAGE_CHECK_SECONDS):
+            if i18n.saved() != shown:
+                shown = i18n.saved()
+                self._icon.update_menu()
 
     def show(self) -> bool:
         """Abre o app no navegador e liga o servidor, se ele caiu. False se está fechando."""
@@ -99,7 +119,7 @@ class Tray:
                 self._browse_when_ready = True
             elif not self._server.is_running:
                 self._browse_when_ready = True
-                self._start("Abrindo. O navegador aparece em alguns segundos.")
+                self._start(t("Abrindo. O navegador aparece em alguns segundos."))
             elif self._server.is_ready:
                 webbrowser.open(self._server.address)
             else:
@@ -107,11 +127,11 @@ class Tray:
         return True
 
     def _start(self, notice: str = "") -> None:
-        self._icon.title = "Azorius: abrindo..."
+        self._icon.title = t("Azorius: abrindo...")
         try:
             self._server.start()
         except OSError as exc:
-            self._warn(f"O Azorius não abriu: {exc}")
+            self._warn(t("O Azorius não abriu: {error}", error=exc))
             return
         if notice:
             self._icon.notify(notice, "Azorius")
@@ -128,12 +148,13 @@ class Tray:
                 webbrowser.open(self._server.address)
             self._server.wait_exit()
         if stops == self._stops:
-            self._warn("O Azorius parou." if opened else "O Azorius não abriu.")
+            self._warn(t("O Azorius parou.") if opened else t("O Azorius não abriu."))
 
     def _warn(self, problem: str) -> None:
-        self._icon.title = "Azorius: parado"
+        self._icon.title = t("Azorius: parado")
         self._icon.notify(
-            "Clique no ícone para abrir de novo. O motivo está em Ver registro de erros.", problem
+            t("Clique no ícone para abrir de novo. O motivo está em Ver registro de erros."),
+            problem,
         )
 
     def _show_log(self) -> None:
@@ -143,34 +164,37 @@ class Tray:
         try:
             self._startup.turn(not self._startup.is_on)
         except OSError as exc:
-            self._icon.notify(str(exc), "O Windows não deixou mudar isso.")
+            self._icon.notify(str(exc), t("O Windows não deixou mudar isso."))
 
     def close(self) -> None:
-        if self._stop_server(CLOSING, "Fechar o Azorius"):
+        if self._stop_server(CLOSING):
+            self._gone.set()
             self._icon.stop()
 
     def restart(self) -> None:
         """Reabre só o servidor. As abas abertas se reconectam sozinhas."""
-        if self._stop_server(RESTARTING, "Reiniciar o servidor"):
+        if self._stop_server(RESTARTING):
             with self._lock:
                 self._leaving = ""
-                self._start("Reiniciando o servidor. As abas abertas voltam em alguns segundos.")
+                self._start(
+                    t("Reiniciando o servidor. As abas abertas voltam em alguns segundos.")
+                )
 
-    def _stop_server(self, reason: str, action: str) -> bool:
+    def _stop_server(self, reason: str) -> bool:
         """Para o servidor, perguntando antes se algo se perderia. False se a pessoa desistir."""
         with self._lock:
             if self._asking or self._leaving:
                 return False
             self._asking = True
         busy = self._server.busy_with()
-        confirmed = not busy or ask_to_stop(busy, action)
+        confirmed = not busy or ask_to_stop(busy, reason)
         with self._lock:
             self._asking = False
             if not confirmed:
                 return False
             self._leaving = reason
             self._stops += 1
-        self._icon.title = f"Azorius: {reason}..."
+        self._icon.title = f"Azorius: {t(reason)}..."
         self._server.stop()
         return True
 

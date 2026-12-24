@@ -12,6 +12,8 @@ import re
 from collections.abc import Iterable, Iterator
 from urllib.parse import urlsplit
 
+from services import i18n
+from services.i18n import t
 from services.mana_symbols import MANA_SYMBOL_RE, mana_symbol_img_html
 
 RULE_NUMBER = r"\d{3}\.\d{1,3}[a-z]?"
@@ -30,7 +32,7 @@ def _popover(target: str, body: str) -> str:
     # Botão de fechar à vista: nem todo celular fecha ao tocar fora.
     return (
         f'<span class="az-pop" id="{target}" popover="auto">{body}<button type="button" '
-        f'popovertarget="{target}" popovertargetaction="hide">Fechar</button></span>'
+        f'popovertarget="{target}" popovertargetaction="hide">{t("Fechar")}</button></span>'
     )
 
 
@@ -70,15 +72,14 @@ def rule_html(number: str, text: str, ids: Iterator[str]) -> str:
 
 
 def format_brl_label(brl: float | None) -> str:
-    """R$ 12,50 ou — se ausente."""
+    """R$ 12,50 (R$ 12.50 em inglês) ou — se ausente."""
     if brl is None:
         return "—"
     try:
         value = float(brl)
     except (TypeError, ValueError):
         return "—"
-    text = f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    return f"R$ {text}"
+    return i18n.money(value)
 
 
 def _name_lookup(cards: Iterable[dict]) -> dict[str, dict]:

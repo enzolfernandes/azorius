@@ -17,6 +17,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from services.config import DATA_DIR
+from services.i18n import mark, t
 
 CACHE_DIR = DATA_DIR / "cache" / "ligamagic"
 CACHE_TTL_SECONDS = 60 * 60 * 12  # 12h
@@ -36,7 +37,7 @@ _misses: dict[str, float] = {}
 
 
 def get_last_warning() -> str | None:
-    return _last_warning
+    return t(_last_warning) if _last_warning else None
 
 
 def clear_last_warning() -> None:
@@ -49,9 +50,11 @@ def _set_warning(message: str) -> None:
     _last_warning = message
 
 
-_UNAVAILABLE = (
+# Guardados em português e traduzidos na leitura: quem lê pode usar outro idioma.
+_UNAVAILABLE = mark(
     "A LigaMagic não respondeu; os preços são estimativas pela cotação do dólar."
 )
+_NOT_FOUND = mark("Preço LigaMagic não encontrado para uma ou mais cartas.")
 
 
 def _pause() -> None:
@@ -175,5 +178,5 @@ def fetch_ligamagic_brl(card_name: str) -> float | None:
             return price
 
     _misses[name.lower()] = time.time()
-    _set_warning("Preço LigaMagic não encontrado para uma ou mais cartas.")
+    _set_warning(_NOT_FOUND)
     return None

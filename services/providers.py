@@ -18,6 +18,12 @@ import time
 from typing import Any
 
 from .config import Settings
+from .i18n import mark, t
+
+_TOOLS_TIMED_OUT = mark(
+    "Não consegui concluir a consulta de ferramentas a tempo. "
+    "Tente novamente com um pacote menor."
+)
 
 # Limite de itens por requisição nas APIs de embedding.
 EMBED_BATCH_SIZE = 100
@@ -45,10 +51,26 @@ def _api_error(provider: str, exc: Exception) -> ProviderError:
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     if status == 404:
         return ProviderError(
-            f"Modelo indisponível na API {provider}. Ele pode ter sido aposentado: "
-            f"atualize os modelos em services/providers.py. Detalhe: {message}"
+            t(
+                "Modelo indisponível na API {provider}. Ele pode ter sido aposentado: "
+                "atualize os modelos em services/providers.py. Detalhe: {message}",
+                provider=provider,
+                message=message,
+            )
         )
-    return ProviderError(f"Erro na API {provider}: {message}")
+    return _provider_error(provider, message)
+
+
+def _provider_error(provider: str, message: object) -> ProviderError:
+    return ProviderError(
+        t("Erro na API {provider}: {message}", provider=provider, message=message)
+    )
+
+
+def _embedding_error(provider: str, exc: Exception) -> ProviderError:
+    return ProviderError(
+        t("Erro ao gerar embeddings ({provider}): {error}", provider=provider, error=exc)
+    )
 
 
 class AIProvider(ABC):
@@ -171,13 +193,15 @@ class GeminiProvider(AIProvider):
                 message = str(exc)
                 is_quota = "429" in message or "RESOURCE_EXHAUSTED" in message
                 if not is_quota:
-                    raise ProviderError(f"Erro ao gerar embeddings no Gemini: {exc}") from exc
+                    raise _embedding_error("Gemini", exc) from exc
                 match = re.search(r"retry in ([\d.]+)s", message, re.IGNORECASE)
                 delay = float(match.group(1)) + 2.0 if match else self.DEFAULT_RETRY_DELAY
                 time.sleep(delay)
         raise ProviderError(
-            "Cota de embeddings do Gemini esgotada mesmo após várias tentativas. "
-            "Aguarde alguns minutos e recarregue a página para retomar a ingestão."
+            t(
+                "Cota de embeddings do Gemini esgotada mesmo após várias tentativas. "
+                "Aguarde alguns minutos e recarregue a página para retomar a ingestão."
+            )
         )
 
     def chat_with_tools(
@@ -250,10 +274,7 @@ class GeminiProvider(AIProvider):
                     )
                 contents.append(types.Content(role="user", parts=result_parts))
 
-            return (
-                "Não consegui concluir a consulta de ferramentas a tempo. "
-                "Tente novamente com um pacote menor."
-            )
+            return t(_TOOLS_TIMED_OUT)
         except Exception as exc:
             raise _api_error("Gemini", exc) from exc
 
@@ -317,10 +338,10 @@ class OpenAIProvider(AIProvider):
                     if getattr(note, "type", None) == "url_citation":
                         sources.append({"title": note.title or "", "url": note.url})
                 elif event.type == "error":
-                    raise ProviderError(f"Erro na API OpenAI: {event.message}")
+                    raise _provider_error("OpenAI", event.message)
                 elif event.type == "response.failed":
-                    detail = getattr(event.response.error, "message", "sem detalhe")
-                    raise ProviderError(f"Erro na API OpenAI: {detail}")
+                    detail = getattr(event.response.error, "message", t("sem detalhe"))
+                    raise _provider_error("OpenAI", detail)
         except Exception as exc:
             raise _api_error("OpenAI", exc) from exc
 
@@ -349,7 +370,7 @@ class OpenAIProvider(AIProvider):
                 vectors.extend(item.embedding for item in response.data)
             return vectors
         except Exception as exc:
-            raise ProviderError(f"Erro ao gerar embeddings na OpenAI: {exc}") from exc
+            raise _embedding_error("OpenAI", exc) from exc
 
     def chat_with_tools(
         self,
@@ -430,10 +451,7 @@ class OpenAIProvider(AIProvider):
                         }
                     )
 
-            return (
-                "Não consegui concluir a consulta de ferramentas a tempo. "
-                "Tente novamente com um pacote menor."
-            )
+            return t(_TOOLS_TIMED_OUT)
         except Exception as exc:
             raise _api_error("OpenAI", exc) from exc
 
@@ -469,7 +487,7 @@ class ClaudeProvider(AIProvider):
     @staticmethod
     def _raise_if_refused(response: Any) -> None:
         if response.stop_reason == "refusal":
-            raise ProviderError("O Claude recusou esta pergunta. Tente reformulá-la.")
+            raise ProviderError(t("O Claude recusou esta pergunta. Tente reformulá-la."))
 
     def stream_chat(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
         try:
@@ -556,7 +574,7 @@ class ClaudeProvider(AIProvider):
                 vectors.extend(self._embedder(batch))
             return vectors
         except Exception as exc:
-            raise ProviderError(f"Erro ao gerar embeddings locais (Claude/RAG): {exc}") from exc
+            raise _embedding_error("Claude, local", exc) from exc
 
     def chat_with_tools(
         self,
@@ -622,10 +640,7 @@ class ClaudeProvider(AIProvider):
                     )
                 thread.append({"role": "user", "content": tool_results})
 
-            return (
-                "Não consegui concluir a consulta de ferramentas a tempo. "
-                "Tente novamente com um pacote menor."
-            )
+            return t(_TOOLS_TIMED_OUT)
         except Exception as exc:
             raise _api_error("Claude", exc) from exc
 

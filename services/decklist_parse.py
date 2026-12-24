@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from services.i18n import mark, t
+
 HEADER_RE = re.compile(r"^#\s+(.+?)\s*$")
 # 1x Sol Ring | 2x Path to Exile (cmm) [Removal]
 CARD_LINE_RE = re.compile(
@@ -27,7 +29,10 @@ _PASTED_SECTION_RE = re.compile(
 _COUNTED_SECTION_RE = re.compile(r"^([^\d(]+?)\s*\(\d+\)\s*:?$")
 # Seções que não fazem parte das 100 cartas.
 _OUTSIDE_DECK = ("side", "maybe", "considering", "tokens", "about", "companion")
-COMMANDER_SECTION = "Comandante"
+COMMANDER_SECTION = mark("Comandante")
+# Títulos que a IA e o Mudar Bracket usam para o que sai e o que entra.
+CUTS_SECTION = mark("Cortes")
+ENTRIES_SECTION = mark("Entradas")
 OUT_OF_DECK_RE = re.compile(r"^\s*(?:side|maybe)\s?board\s*$", re.IGNORECASE)
 # Exportação do Archidekt: "1x Opt (dom) 60 [Instant,Draw{noDeck}] ^Tenho,#37d67a^".
 # A primeira categoria decide se a carta está no deck.
@@ -61,7 +66,13 @@ class ParsedDeckMessage:
 def is_cut_section(title: str) -> bool:
     """True para blocos com cartas a retirar ("# Cortes", "# Saídas")."""
     words = re.findall(r"\w+", (title or "").lower())
-    return bool(_CUT_WORDS.intersection(words)) and not words[0].startswith("entra")
+    return bool(_CUT_WORDS.intersection(words)) and not is_entry_section(title)
+
+
+def is_entry_section(title: str) -> bool:
+    """True para o bloco do que entra no deck ("# Entradas", "# Additions")."""
+    words = re.findall(r"\w+", (title or "").lower())
+    return bool(words) and words[0].startswith(("entra", "addition"))
 
 
 def safe_section_title(title: str) -> str:
@@ -71,8 +82,10 @@ def safe_section_title(title: str) -> str:
     """
     title = " ".join((title or "").split())
     if not title or is_cut_section(title):
-        return "Outros"
-    return f"Categoria {title}" if _PASTED_SECTION_RE.match(title) else title
+        return t("Outros")
+    if _PASTED_SECTION_RE.match(title):
+        return t("Categoria {title}", title=title)
+    return title
 
 
 def _clean_card_name(rest: str) -> str:
@@ -229,7 +242,7 @@ def normalize_pasted_text(text: str, names: dict[str, str] | None = None) -> str
         if section != current:
             if lines:
                 lines.append("")
-            lines.append(f"# {section}")
+            lines.append(f"# {t(section) if section == COMMANDER_SECTION else section}")
             current = section
         lines.append(f"{qty}x {(names or {}).get(name.lower(), name)}")
     return "\n".join(lines)

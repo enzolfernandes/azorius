@@ -9,8 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from urllib.parse import quote
 
+from services.i18n import mark
+
 LIGHT, DARK, AUTO = "claro", "escuro", "auto"
-MODE_LABELS = {LIGHT: "Claro", DARK: "Escuro", AUTO: "Igual ao aparelho"}
+# Em português; quem mostra chama `t()`.
+MODE_LABELS = {LIGHT: mark("Claro"), DARK: mark("Escuro"), AUTO: mark("Igual ao aparelho")}
 
 # Ordem das cores em cada paleta.
 _TOKENS = (
@@ -96,7 +99,7 @@ _DECRETO_CSS = """
 SKINS: dict[str, Skin] = {
     "faixa": Skin(
         label="Sova",
-        description="Coluna dos juízes. Barra azul e deck em lista com preços.",
+        description=mark("Coluna dos juízes. Barra azul e deck em lista com preços."),
         default_mode=AUTO,
         light=("#FFFFFF", "#EDF3FC", "#CFE1FA", "#10203A", "#4A5C7A", "#C9D8EE",
                "#0B5FD0", "#FFFFFF", "#0B5FD0", "#0B5FD0", "#FFFFFF"),
@@ -109,7 +112,7 @@ SKINS: dict[str, Skin] = {
     ),
     "fundo": Skin(
         label="Lyev",
-        description="Coluna da guarda. Azul na tela toda e deck em pilhas de cartas.",
+        description=mark("Coluna da guarda. Azul na tela toda e deck em pilhas de cartas."),
         default_mode=DARK,
         light=("#D3E4FB", "#F3F8FF", "#A9CBF7", "#0A2A66", "#38558F", "#9DBCE8",
                "#0A2A66", "#FFFFFF", "#1246A0", "#D3E4FB", "#0A2A66"),
@@ -123,7 +126,7 @@ SKINS: dict[str, Skin] = {
     ),
     "decreto": Skin(
         label="Jelenn",
-        description="Coluna dos legisladores. Resposta em moldura, arcos no topo e menu embaixo no celular.",
+        description=mark("Coluna dos legisladores. Resposta em moldura, arcos no topo e menu embaixo no celular."),
         default_mode=LIGHT,
         light=("#FFFFFF", "#F1F5FB", "#D8E5FA", "#13244A", "#4A5B82", "#B9C9E8",
                "#1746A2", "#FFFFFF", "#1746A2", "#FFFFFF", "#1746A2"),

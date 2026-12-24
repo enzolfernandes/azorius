@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from .i18n import t
 from .llm_engine import extract_card_names_llm, rewrite_rules_query
 from .providers import AIProvider
 from .research import plan_research, stream_answer
@@ -37,7 +38,7 @@ def make_answer(provider: AIProvider, collection: Any) -> Answer:
                 missing.append(name)
         found = list(cards.values())
         warnings += [
-            f"Não consegui conferir as notas oficiais de {c['name']}."
+            t("Não consegui conferir as notas oficiais de {name}.", name=c["name"])
             for c in found
             if c["rulings"] is None
         ]
@@ -47,7 +48,9 @@ def make_answer(provider: AIProvider, collection: Any) -> Answer:
         rules = query_rules(collection, provider.embed, query, n_results=JUDGE_RULES)
         text = ""
         for chunk in stream_answer(
-            provider, found, rules, f"{author} pergunta: {question}", history, missing,
+            provider, found, rules,
+            t("{author} pergunta: {question}", author=author, question=question),
+            history, missing,
             research, warnings=warnings,
         ):
             text += chunk

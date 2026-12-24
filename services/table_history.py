@@ -9,6 +9,7 @@ from .conversations import (
     save_conversation,
     update_conversation,
 )
+from .i18n import DEFAULT
 from .table_room import DONE, FAILED, Exchange, Room
 
 
@@ -45,6 +46,8 @@ class Recorder:
         answer = {"role": "assistant", "content": exchange.answer, "cards": exchange.cards}
         if exchange.warnings:
             answer["notes"] = exchange.warnings
+        if exchange.lang != DEFAULT:
+            answer["lang"] = exchange.lang
         return [question, answer]
 
 
@@ -74,6 +77,7 @@ def saved_exchanges(conversation: Conversation) -> list[Exchange]:
             last.answer = message["content"]
             last.cards = message.get("cards") or []
             last.warnings = message.get("notes") or []
+            last.lang = message.get("lang") or DEFAULT
     return exchanges
 
 

@@ -10,6 +10,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from .i18n import mark, t
+
 _REMINDER = re.compile(r"\([^)]*\)")
 
 # Tipos usados como tribo. Os subtipos do próprio comandante entram à parte.
@@ -44,48 +46,54 @@ def _plural(tribe: str) -> str:
 @dataclass(frozen=True)
 class Theme:
     key: str
-    label: str
+    label: str  # em português; quem mostra usa `name`
     card_pattern: re.Pattern[str]
     query: str
+    tribe: str = ""
+
+    @property
+    def name(self) -> str:
+        """O tema no idioma de quem lê."""
+        return t(self.label, tribe=self.tribe)
 
 
 # chave, rótulo, padrão no comandante, padrão na carta, busca no Scryfall
 _THEMES: tuple[tuple[str, str, str, str, str], ...] = (
     (
-        "tokens", "fichas",
+        "tokens", mark("fichas"),
         r"\bcreates?\b[^.]*\btokens?\b|\btokens? you control\b|\bpopulate\b",
         r"\bcreates?\b[^.]*\bcreature tokens?\b|\bcreature tokens? you control\b|\bpopulate\b"
         r"|\btwice that many\b[^.]*\btokens?\b|\bcreatures you control get \+",
         '(o:"creature token" or o:"creature tokens" or o:"creatures you control get")',
     ),
     (
-        "counters", "marcadores +1/+1",
+        "counters", mark("marcadores +1/+1"),
         r"\+1/\+1 counters?|\bproliferate\b",
         r"\+1/\+1 counters?|\bproliferate\b|\bcounters? on (?:it|them|target creature)\b",
         '(o:"+1/+1 counter" or o:proliferate)',
     ),
     (
-        "graveyard", "cemitério",
+        "graveyard", mark("cemitério"),
         r"\b(?:from|in|into) (?:your|a|any|their) graveyards?\b|\bmills?\b",
         r"\bfrom your graveyard\b|\bin your graveyard\b|\bmills? \w+|\binto your graveyard\b",
         '(o:"from your graveyard" or o:mill or o:"into your graveyard")',
     ),
     (
-        "sacrifice", "sacrifício",
+        "sacrifice", mark("sacrifício"),
         r"\bsacrifices?\b|\b(?:creature|creatures) (?:you control )?dies?\b|\bdies\b",
         r"\bsacrifice (?:a|an|another|one|x|any number of) (?:other )?(?:creature|permanent|artifact|token)"
         r"|\bwhenever [^.]*\bdies\b",
         '(o:"sacrifice a creature" or o:"sacrifice another" or (o:whenever o:dies))',
     ),
     (
-        "artifacts", "artefatos",
+        "artifacts", mark("artefatos"),
         r"\bartifacts?\b",
         r"\bartifacts? (?:you control|spells?|enters)\b|\bfor each artifact\b|\baffinity for artifacts\b"
         r"|\bwhenever [^.]*\bartifact\b|\bartifact creature tokens?\b",
         '(o:"artifacts you control" or o:"artifact spell" or o:"artifact you control" or o:"artifact enters")',
     ),
     (
-        "enchantments", "encantamentos",
+        "enchantments", mark("encantamentos"),
         r"\benchantments?\b|\bauras?\b",
         r"\benchantments? (?:you control|spells?|enters)\b|\bconstellation\b|\bfor each enchantment\b"
         r"|\baura (?:spells?|cards?)\b|\benchant creature\b",
@@ -93,14 +101,14 @@ _THEMES: tuple[tuple[str, str, str, str, str], ...] = (
         " or o:constellation or (t:aura o:\"enchanted creature gets\"))",
     ),
     (
-        "spells", "mágicas instantâneas e feitiços",
+        "spells", mark("mágicas instantâneas e feitiços"),
         r"\binstants?\b|\bsorcer(?:y|ies)\b|\bnoncreature spells?\b|\bprowess\b|\bmagecraft\b",
         r"\binstant (?:and|or) sorcery\b|\bnoncreature spells?\b|\bmagecraft\b|\bprowess\b"
         r"|\bcopy target [^.]*spell\b|\binstant or sorcery\b",
         '(o:"instant or sorcery" or o:"instant and sorcery" or o:magecraft or o:"noncreature spell")',
     ),
     (
-        "draw_matters", "compra de cartas",
+        "draw_matters", mark("compra de cartas"),
         r"\bwhenever [^.]*\bdraws? (?:a|your|their|one or more) [^.]*cards?\b|\bcards? in (?:your|their) hands?\b"
         r"|\bno maximum hand size\b",
         r"\bwhenever you draw\b|\bcards? in your hand\b|\bno maximum hand size\b"
@@ -108,13 +116,13 @@ _THEMES: tuple[tuple[str, str, str, str, str], ...] = (
         '(o:"whenever you draw" or o:"cards in your hand" or o:"no maximum hand size" or o:"draw three cards")',
     ),
     (
-        "lifegain", "ganho de vida",
+        "lifegain", mark("ganho de vida"),
         r"\bgains? (?:\w+ )?life\b|\blifelink\b",
         r"\bwhenever you gain life\b|\byou gain (?:\w+ )?life\b|\blifelink\b",
         '(o:"whenever you gain life" or o:"you gain" or keyword:lifelink)',
     ),
     (
-        "lands", "terrenos",
+        "lands", mark("terrenos"),
         r"\blandfall\b|\blands? (?:you control )?enters?\b|\badditional lands?\b|\bplay (?:a )?lands?\b"
         r"|\blands? cards?\b|\blands you control\b",
         r"\blandfall\b|\blands? you control enters?\b|\badditional lands?\b|\blands? cards? from your graveyard\b"
@@ -122,27 +130,27 @@ _THEMES: tuple[tuple[str, str, str, str, str], ...] = (
         '(keyword:landfall or o:"additional land" or o:"land you control enters" or o:"lands you control")',
     ),
     (
-        "equipment", "equipamentos",
+        "equipment", mark("equipamentos"),
         r"\bequip(?:ment|ped)?\b",
         r"\bequip(?:ment|ped)?\b",
         "(t:equipment or o:equipment)",
     ),
     (
-        "blink", "entrada no campo e blink",
+        "blink", mark("entrada no campo e blink"),
         r"\bexile [^.]*\bthen return\b|\bpermanents? [^.]*enters?\b[^.]*\btriggers? an additional time\b"
         r"|\breturn (?:it|that card|them) to the battlefield under\b",
         r"\bexile [^.]*\bthen return\b|\btriggers? an additional time\b|\bwhen (?:this|\w+)[^.]* enters,",
         '(o:"then return" or o:"additional time" or (t:creature o:"when" o:"enters, draw"))',
     ),
     (
-        "discard", "descarte",
+        "discard", mark("descarte"),
         # "Descarte um card: ..." é custo; não pede mais cartas que descartam.
         r"\bdiscards?\b(?![^.:\n]*:)|\bmadness\b",
         r"\bdiscards? (?:a|two|their|your|that|x|one or more)\b|\bwhenever [^.]*discards?\b|\bmadness\b",
         '(o:"discards a card" or o:"whenever you discard" or o:"discard a card" or keyword:madness)',
     ),
     (
-        "combat", "ataque e dano de combate",
+        "combat", mark("ataque e dano de combate"),
         r"\bcombat damage to (?:a|one or more) (?:player|opponent)s?\b|\bwhenever [^.]*\battacks?\b"
         r"|\badditional combat phase\b",
         r"\bwhenever [^.]*\battacks?\b|\bcombat damage to (?:a|one or more) (?:player|opponent)s?\b"
@@ -151,20 +159,20 @@ _THEMES: tuple[tuple[str, str, str, str, str], ...] = (
         ' or o:"double strike" or o:"creatures you control attack")',
     ),
     (
-        "burn", "dano direto",
+        "burn", mark("dano direto"),
         r"\bdeals? (?:\d+|x|that much|\w+) damage to (?:each opponent|any target|target player|each player|that player)\b",
         r"\bdeals? (?:\d+|x|that much|\w+) damage to (?:each opponent|each player|any target|that player)\b"
         r"|\bdamage (?:plus|instead)\b|\bdeals double that damage\b",
         '(o:"damage to each opponent" or o:"damage to any target" or o:"double that damage")',
     ),
     (
-        "planeswalkers", "planeswalkers",
+        "planeswalkers", mark("planeswalkers"),
         r"\bplaneswalkers?\b|\bloyalty\b",
         r"\bplaneswalkers? (?:you control|spells?)\b|\bloyalty\b|\bproliferate\b",
         "(t:planeswalker or o:loyalty or o:proliferate)",
     ),
     (
-        "big_mana", "criaturas grandes",
+        "big_mana", mark("criaturas grandes"),
         r"\bpower (?:4|5|6|7) or greater\b|\btotal power\b|\bgreatest power\b|\bmana value (?:5|6|7|8) or greater\b",
         r"\bpower (?:4|5|6|7) or greater\b|\bgreatest power\b|\btotal power\b|\bequal to (?:its|that creature's) power\b",
         '(o:"power 4 or greater" or o:"greatest power" or (t:creature pow>=6))',
@@ -177,7 +185,8 @@ def _tribe_theme(tribe: str) -> Theme:
     plural = re.escape(_plural(tribe).lower())
     return Theme(
         key=f"tribe:{tribe.lower()}",
-        label=f"tribo {tribe}",
+        label=mark("tribo {tribe}"),
+        tribe=tribe,
         card_pattern=re.compile(
             rf"\b(?:{word}|{plural})\b|\bchoose a creature type\b|\bchosen type\b"
         ),

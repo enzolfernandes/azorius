@@ -17,6 +17,7 @@ import requests
 
 from services.deck_assembly import format_export
 from services.decklist_parse import COMMANDER_SECTION, OUT_OF_DECK_RE, safe_section_title
+from services.i18n import mark, t
 
 SITE = "https://archidekt.com"
 REQUEST_TIMEOUT = 15
@@ -28,7 +29,11 @@ PARTNER_SEPARATOR = " + "
 
 _DECK_PATH_RE = re.compile(r"^/(?:api/)?decks/(\d+)(?:/|$)")
 _COMMANDER_TITLE_RE = re.compile(r"^(?:comandantes?|commanders?)\s*(?:\(\d+\))?$", re.IGNORECASE)
-_PASTE_INSTEAD = "Se preferir, exporte o deck no Archidekt e cole a lista no campo abaixo."
+_PASTE_INSTEAD = mark("Se preferir, exporte o deck no Archidekt e cole a lista no campo abaixo.")
+
+
+def _or_paste(problem: str) -> str:
+    return f"{problem} {t(_PASTE_INSTEAD)}"
 
 
 class ArchidektError(Exception):
@@ -57,8 +62,10 @@ def deck_id_from_link(link: str) -> int:
     match = _DECK_PATH_RE.match(parts.path) if host == "archidekt.com" else None
     if not match:
         raise ArchidektError(
-            "Esse link não é de um deck do Archidekt. "
-            "Use o endereço da página do deck, como https://archidekt.com/decks/123456."
+            t(
+                "Esse link não é de um deck do Archidekt. "
+                "Use o endereço da página do deck, como https://archidekt.com/decks/123456."
+            )
         )
     return int(match.group(1))
 
@@ -70,12 +77,14 @@ def _download(deck_id: int) -> dict:
         )
     except requests.RequestException as exc:
         raise ArchidektError(
-            f"O Archidekt está fora do ar ou sem conexão. Tente mais tarde. {_PASTE_INSTEAD}"
+            _or_paste(t("O Archidekt está fora do ar ou sem conexão. Tente mais tarde."))
         ) from exc
     status = response.status_code
     if status >= 500:
         raise ArchidektError(
-            f"O Archidekt está fora do ar (erro {status}). Tente mais tarde. {_PASTE_INSTEAD}"
+            _or_paste(
+                t("O Archidekt está fora do ar (erro {status}). Tente mais tarde.", status=status)
+            )
         )
     try:
         payload = response.json()
@@ -86,12 +95,16 @@ def _download(deck_id: int) -> dict:
         payload = {"private": True}
     elif status != 200:
         raise ArchidektError(
-            f"O Archidekt recusou o acesso (erro {status}). {_PASTE_INSTEAD}"
+            _or_paste(t("O Archidekt recusou o acesso (erro {status}).", status=status))
         )
     if isinstance(payload, dict) and payload.get("private"):
         raise ArchidektError(
-            "Deck não encontrado ou privado. Confira o link; se o deck for seu, deixe-o "
-            f"público ou não listado no Archidekt. {_PASTE_INSTEAD}"
+            _or_paste(
+                t(
+                    "Deck não encontrado ou privado. Confira o link; se o deck for seu, deixe-o "
+                    "público ou não listado no Archidekt."
+                )
+            )
         )
     return payload
 
@@ -109,7 +122,7 @@ def _read_cards(payload: dict) -> tuple[list[str], dict[str, dict]]:
         oracle = item["card"]["oracleCard"]
         types = oracle.get("types") or []
         categories = item.get("categories") or [
-            oracle.get("defaultCategory") or (types[0] if types else "Outros")
+            oracle.get("defaultCategory") or (types[0] if types else t("Outros"))
         ]
         # No Archidekt a primeira categoria decide se a carta está no deck.
         category = categories[0]
@@ -123,7 +136,7 @@ def _read_cards(payload: dict) -> tuple[list[str], dict[str, dict]]:
         name = oracle["name"]
         if category == "Commander":
             commanders.append(name)
-            section = COMMANDER_SECTION
+            section = t(COMMANDER_SECTION)
         else:
             section = safe_section_title(category)
         # Outra impressão da mesma carta, mesmo em outra categoria: soma.
@@ -142,16 +155,18 @@ def fetch_archidekt_deck(link: str) -> ImportedDeck:
         custom = len(payload.get("customCards") or [])
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise ArchidektError(
-            f"O Archidekt respondeu em um formato inesperado. {_PASTE_INSTEAD}"
+            _or_paste(t("O Archidekt respondeu em um formato inesperado."))
         ) from exc
     if not cards:
-        raise ArchidektError("Esse deck não tem nenhuma carta fora do sideboard e do maybeboard.")
+        raise ArchidektError(
+            t("Esse deck não tem nenhuma carta fora do sideboard e do maybeboard.")
+        )
 
     notes = []
     if not commanders:
-        notes.append("O deck não tem comandante marcado; informe o nome abaixo.")
+        notes.append(t("O deck não tem comandante marcado; informe o nome abaixo."))
     if custom:
-        notes.append(f"{custom} carta(s) personalizada(s) ficaram de fora.")
+        notes.append(t("{count} carta(s) personalizada(s) ficaram de fora.", count=custom))
     return ImportedDeck(
         name=str(payload.get("name") or f"Deck {deck_id}"),
         owner=owner,
@@ -177,7 +192,7 @@ def _site_category(section: str) -> str:
         return "Commander"
     text = unicodedata.normalize("NFKD", section.replace("&", " e "))
     text = text.encode("ascii", "ignore").decode()
-    return " ".join(re.sub(r"[^A-Za-z0-9 ().]", " ", text).split()) or "Outros"
+    return " ".join(re.sub(r"[^A-Za-z0-9 ().]", " ", text).split()) or t("Outros")
 
 
 def format_archidekt_export(assembled: list[dict]) -> str:
