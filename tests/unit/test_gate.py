@@ -42,7 +42,9 @@ def visitor(base=PUBLIC, headers=FUNNEL, address="127.0.0.1"):
 
 
 def reaches_app(client):
-    page = client.get("/").text == "DENTRO"
+    # Quem entra recebe a página do Streamlit, com o mascote até a tela chegar.
+    page = '<div id="root">' in client.get("/").text
+    assert page == (client.get("/_stcore/health").text == "DENTRO")
     try:
         # Endereço completo: sem ele, o cliente de teste troca o Host.
         address = str(client.base_url).replace("http", "ws", 1).rstrip("/")
@@ -72,6 +74,19 @@ def password():
 def test_own_computer_needs_no_password():
     assert reaches_app(visitor("http://127.0.0.1:8501", {}))
     assert reaches_app(visitor("http://localhost:8501", {}))
+
+
+def test_app_opens_behind_the_spinning_mascot(isolated_data_dir):
+    page = visitor("http://127.0.0.1:8501", {}).get("/")
+    opening = page.text.index('id="az-abrindo"')
+    assert "az-mascot spins" in page.text[opening:] and "<title>Azorius</title>" in page.text
+    # Por cima da página do Streamlit, que vem inteira logo depois.
+    assert opening < page.text.index('<div id="root">') < page.text.index("</body>")
+    assert page.headers["cache-control"] == "no-cache"
+
+
+def test_entry_page_shows_the_mascot(room, password):
+    assert 'class="az-mascot looks"' in visitor().get("/").text
 
 
 @pytest.mark.parametrize(
