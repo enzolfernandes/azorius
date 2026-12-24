@@ -247,6 +247,7 @@ def _entry_page(
 
 _SHELL = Path(streamlit.__file__).parent / "static" / "index.html"
 _SHELL_ROOT = '<div id="root">'
+_SHELL_ICON = 'href="./favicon.png"'
 
 # Some quando chega a barra do topo, ou um aviso do Streamlit no lugar dela. Não recebe
 # cliques e, se nada disso vier, sai sozinha: nenhum erro pode ficar encoberto.
@@ -272,5 +273,6 @@ def _opening_page() -> Response | None:
         f'<div id="az-abrindo" role="status">{blocks.mascot(blocks.SPINS)}{t("Abrindo...")}</div>'
     )
     shell = shell.replace("<title>Streamlit</title>", "<title>Azorius</title>", 1)
+    shell = shell.replace(_SHELL_ICON, f'href="data:image/png;base64,{_ICON}"', 1)
     shell = shell.replace(_SHELL_ROOT, opening + _SHELL_ROOT, 1)
     return HTMLResponse(shell, headers={"Cache-Control": "no-cache"})
